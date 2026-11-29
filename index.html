@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Fodboldpiger Snake</title>
+<style>
+  :root { --green:#9bd36a; --dark:#0b1a2e; --ink:#10240f; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--dark); overflow:hidden;
+    font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; color:#fff; touch-action:none; }
+  #c { position:fixed; inset:0; width:100%; height:100%; display:block; }
+  #hud { position:fixed; top:12px; left:12px; right:12px; display:flex; justify-content:space-between;
+    gap:8px; pointer-events:none; }
+  .pill { background:rgba(10,25,10,.62); border:2px solid rgba(255,255,255,.25); border-radius:14px;
+    padding:6px 14px; font-weight:800; letter-spacing:.04em; backdrop-filter: blur(4px); }
+  .pill small { display:block; font-size:10px; opacity:.7; font-weight:700; text-transform:uppercase; }
+  .pill b { font-size:24px; font-variant-numeric: tabular-nums; }
+  #overlay { position:fixed; inset:0; display:flex; align-items:center; justify-content:center;
+    background:radial-gradient(ellipse at center, rgba(5,15,5,.35), rgba(5,15,5,.75)); text-align:center; padding:20px; cursor:pointer; }
+  #overlay.hidden { display:none; }
+  #card { max-width:520px; }
+  #card h1 { margin:0 0 6px; font-size:clamp(30px,7vw,56px); line-height:1; color:#fff;
+    text-shadow:0 4px 0 #c1121f, 0 8px 20px rgba(0,0,0,.5); letter-spacing:.02em; }
+  #card h2 { margin:0 0 16px; font-size:clamp(14px,3vw,18px); font-weight:700; color:var(--green); text-transform:uppercase; letter-spacing:.2em; }
+  #card p { margin:6px 0; font-size:clamp(14px,2.6vw,17px); line-height:1.45; color:#e8f5e0; }
+  .key { display:inline-block; min-width:28px; padding:2px 8px; margin:0 2px; border-radius:6px;
+    background:#fff; color:var(--ink); font-weight:800; box-shadow:0 3px 0 #9aa; }
+  #go { display:inline-block; margin-top:16px; padding:12px 26px; border-radius:999px; background:#d62828; color:#fff;
+    font-weight:900; letter-spacing:.08em; text-transform:uppercase; box-shadow:0 5px 0 #7a1010; animation:pulse 1.1s infinite; }
+  @keyframes pulse { 50% { transform:scale(1.06);} }
+  #flash { position:fixed; inset:0; background:#c1121f; opacity:0; pointer-events:none; transition:opacity .5s; }
+  #flash.on { opacity:.45; transition:none; }
+  #err { display:none; position:fixed; inset:0; background:#0b1a2e; padding:40px; text-align:center; font-size:18px; }
+  #mute { position:fixed; bottom:12px; right:12px; pointer-events:auto; cursor:pointer; user-select:none; font-size:12px; opacity:.8; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud">
+  <div class="pill"><small>Point</small><b id="score">0</b></div>
+  <div class="pill"><small>Pigerne på banen</small><b id="len">3</b></div>
+  <div class="pill"><small>Rekord</small><b id="best">0</b></div>
+</div>
+
+<div id="overlay">
+  <div id="card">
+    <h1 id="title">Fodbold&shy;piger</h1>
+    <h2 id="subtitle">Snake</h2>
+    <p id="text">Få pigerne til at løbe efter bolden. Hver bold får en ny spiller med på holdet &ndash; men rør ikke banens kant eller dig selv!</p>
+    <p><span class="key">&larr;</span><span class="key">&uarr;</span><span class="key">&darr;</span><span class="key">&rarr;</span> eller <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> &nbsp;·&nbsp; <span class="key">Mellemrum</span> pause &nbsp;·&nbsp; <span class="key">M</span> lyd</p>
+    <p style="opacity:.75;font-size:13px">På touchskærm: swipe for at dreje.</p>
+    <div id="go">Tryk for at spille</div>
+  </div>
+</div>
+<div id="flash"></div>
+<div id="mute"></div>
+<div id="err">Kunne ikke indlæse Three.js. Læg filen <code>three.min.js</code> i mappen <code>lib</code>, eller tjek din internetforbindelse.</div>
+
+<script>
+// Indlæser Three.js lokalt først (lib/three.min.js), ellers fra CDN, og starter derefter spillet.
+(function () {
+  var srcs = [
+    'lib/three.min.js',
+    'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js',
+    'https://unpkg.com/three@0.160.0/build/three.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js'
+  ];
+  function load(i) {
+    if (i >= srcs.length) { document.getElementById('err').style.display = 'block'; return; }
+    var s = document.createElement('script');
+    s.src = srcs[i];
+    s.onload = function () {
+      var g = document.createElement('script');
+      g.src = 'game.js';
+      document.body.appendChild(g);
+    };
+    s.onerror = function () { load(i + 1); };
+    document.body.appendChild(s);
+  }
+  load(0);
+})();
+</script>
+</body>
+</html>
