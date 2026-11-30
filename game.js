@@ -79,6 +79,7 @@ class SnakeLogic {
     this.won = false;
     this.bus = null;                       // bus #19: { path, d, prevD, warn }
     this.busSteals = 0;
+    this.relief = 0;                       // 'friske ben': hver udskiftning tager lidt af farten
     this.busCountdown = this.nextBusDelay(true);
     this.ball = this.spawnBall();
   }
@@ -239,7 +240,7 @@ class SnakeLogic {
     }
     return { type: 'eat', eaten };
   }
-  stepMs() { return Math.max(80, 170 - this.balls * 4); }
+  stepMs() { return Math.max(80, 170 - Math.max(0, this.balls - (this.relief || 0)) * 4); }
 }
 
 if (typeof module !== 'undefined' && module.exports) module.exports = { SnakeLogic, GRID, buildBusPath, pathAt };
@@ -663,12 +664,16 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
     // spillernes navne: de første seks i rækkefølge, resten hedder Issaf
     const NAMES = ['Agnethe', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba'];
-    const nameFor = i => (i < NAMES.length ? NAMES[i] : 'Issaf');
+    let roster = NAMES.slice();              // ændres ved udskiftninger
+    let bench = [];                          // spillere, der er skiftet ud
+    const nameFor = i => roster[i] || 'Issaf';
     // Navneskiltets størrelse følger skærmen: altid ca. 20 pixels højt, så navnet kan læses på en telefon.
     // Hver anden spiller får skiltet i et højere lag, så naboer ikke dækker hinanden.
     function applyTag(girl) {
       const u = girl.userData;
       if (!u.tag) return;
+      // Telefon: kun lederens skilt (resten står i holdlisten foroven). Computer: de navngivne spillere.
+      u.tag.visible = window.innerWidth < 600 ? u.index === 0 : u.index < NAMES.length;
       const px = window.innerWidth < 600 ? 22 : 19;
       const h = Math.min(1.0, px / unitPx) / 1.08;
       u.tag.scale.set(h * 4, h, 1);
@@ -797,7 +802,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       num.castShadow = false;
 
       root.userData = {
-        body, legs, arms, tailPivot, tag, index,
+        body, legs, arms, tailPivot, tag, index, nameBack, name,
         phase: Math.random() * Math.PI * 2, run: 0, ang: Math.PI / 2, targetAng: Math.PI / 2,
         from: new THREE.Vector3(), to: new THREE.Vector3(), fall: 0
       };
@@ -1061,7 +1066,8 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       start() { tone(440, 0.08, 'square', 0.05); tone(660, 0.12, 'square', 0.05, null, 0.09); },
       win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'square', 0.06, null, i * 0.14)); },
       honk() { tone(233, 0.22, 'sawtooth', 0.07); tone(294, 0.22, 'sawtooth', 0.05); tone(233, 0.22, 'sawtooth', 0.07, null, 0.3); tone(294, 0.22, 'sawtooth', 0.05, null, 0.3); },
-      steal() { tone(400, 0.28, 'square', 0.06, 120); }
+      steal() { tone(400, 0.28, 'square', 0.06, 120); },
+      whistle() { [0, 0.14, 0.28].forEach(d => tone(2400, 0.1, 'sine', 0.05, 2900, d)); tone(2400, 0.4, 'sine', 0.05, 2000, 0.45); }
     };
     let toastTimer = null;
     function toast(text, ms) {
@@ -1083,6 +1089,13 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     /* ---------- piger der følger slangen ---------- */
     let girls = [];
     onScaleChange = () => girls.forEach(applyTag);
+    function setGirlName(girl, name) {
+      const u = girl.userData;
+      u.name = name;
+      u.nameBack.material.map = nameTexture(name, false);
+      u.tag.material.map = nameTexture(name, true);
+      u.nameBack.material.needsUpdate = true; u.tag.material.needsUpdate = true;
+    }
     function clearGirls() {
       girls.forEach(g => scene.remove(g));
       girls = [];
@@ -1116,6 +1129,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       $('score').textContent = logic.score;
       $('len').textContent = logic.snake.length;
       $('best').textContent = best;
+      if (typeof updateRoster === 'function') updateRoster();
     }
     function overlay(show, title, subtitle, text, btn) {
       $('overlay').classList.toggle('hidden', !show);
@@ -1153,6 +1167,9 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       logic.reset();
       acc = 0; shake = 0; swapTimer = -1; swapByBus = false;
       busView = null;
+      roster = NAMES.slice(); bench = [];
+      subPending = false;
+      $('sub').classList.add('hidden');
       $('toast').classList.remove('on');
       stepMs = logic.stepMs();
       ballCell = { x: logic.ball.x, z: logic.ball.z };
@@ -1177,6 +1194,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     function primaryAction() {
       ensureAudio();
       if (state === 'menu' || state === 'over') startRound();
+      else if (state === 'sub') { if (subLock <= 0) endSubstitution(); }
       else pauseToggle();
     }
     function endRound(result) {
@@ -1219,6 +1237,8 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         addGirl(logic.snake.length - 1, logic.snake[logic.snake.length - 1]);
         girls[girls.length - 1].userData.targetAng = girls[girls.length - 2].userData.targetAng;
         girls[girls.length - 1].userData.ang = girls[girls.length - 2].userData.ang;
+        const joined = girls.length - 1;
+        if (joined < NAMES.length) toast(nameFor(joined) + ' er med på holdet!', 1300);
       }
       // bus #19
       busView = res.busView || null;
@@ -1235,6 +1255,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         swapByBus = false;
         stepMs = logic.stepMs();
         hud();
+        if (res.type === 'eat' && logic.balls % 6 === 0) subPending = true;
         if (res.type === 'win') { endRound(res); }
       } else if (res.stolen) {
         // bussen når bolden under sin kørsel i dette skridt
@@ -1248,6 +1269,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     function applySwap() {
       burst(swapEaten.x, swapEaten.z);
       if (!swapByBus) flareBoost = 1;
+      if (!swapByBus && subPending && state === 'playing') startSubstitution();
       if (swapByBus) { sfx.steal(); toast('🚌 Bus #19 spiste bolden! Ny bold på banen.', 2200); }
       else sfx.eat();
       swapByBus = false;
@@ -1260,6 +1282,98 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       }
       swapTimer = -1;
     }
+
+    /* ---------- udskiftning med træner Morten ---------- */
+    const MORTEN_SVG = [
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 220" role="img" aria-label="Træner Morten med overskæg og ørering">',
+      '<defs><linearGradient id="mbg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a62c4"/><stop offset="1" stop-color="#0f2f70"/></linearGradient></defs>',
+      '<rect width="200" height="220" fill="url(#mbg)"/>',
+      // jakke
+      '<path d="M10 220 C14 176 52 160 100 160 C148 160 186 176 190 220 Z" fill="#14161c"/>',
+      '<path d="M82 161 L100 196 L118 161 Z" fill="#ffffff"/>',
+      '<path d="M100 196 L100 220" stroke="#d62828" stroke-width="4"/>',
+      '<path d="M30 190 L60 176 M170 190 L140 176" stroke="#d62828" stroke-width="5" stroke-linecap="round"/>',
+      '<text x="100" y="214" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-weight="900" font-size="13" fill="#fff" letter-spacing="1.5">MORTEN</text>',
+      // hals
+      '<rect x="86" y="140" width="28" height="26" rx="8" fill="#e2ac82"/>',
+      // ører + ørering
+      '<ellipse cx="54" cy="106" rx="8" ry="13" fill="#eab88e"/><ellipse cx="146" cy="106" rx="8" ry="13" fill="#eab88e"/>',
+      '<circle cx="53" cy="124" r="6" fill="none" stroke="#ffd23f" stroke-width="3.2"/><circle cx="53" cy="124" r="6" fill="none" stroke="#fff3b0" stroke-width="1" stroke-dasharray="3 9"/>',
+      // hoved
+      '<ellipse cx="100" cy="102" rx="47" ry="56" fill="#f1c39b"/>',
+      // hår
+      '<path d="M52 92 C46 48 76 30 102 30 C130 30 154 48 148 92 C142 68 124 58 100 58 C78 58 58 68 52 92 Z" fill="#3a2a20"/>',
+      '<path d="M54 90 C54 80 58 72 64 68 M146 90 C146 80 142 72 136 68" stroke="#7d7469" stroke-width="5" fill="none" stroke-linecap="round"/>',
+      // øjenbryn og øjne
+      '<path d="M66 88 Q78 80 90 86 M110 86 Q122 80 134 88" stroke="#2a1d16" stroke-width="5" fill="none" stroke-linecap="round"/>',
+      '<ellipse cx="78" cy="99" rx="8.5" ry="6" fill="#fff"/><ellipse cx="122" cy="99" rx="8.5" ry="6" fill="#fff"/>',
+      '<circle cx="79" cy="99.5" r="3.8" fill="#2f4b73"/><circle cx="121" cy="99.5" r="3.8" fill="#2f4b73"/>',
+      '<circle cx="80" cy="98" r="1.2" fill="#fff"/><circle cx="122" cy="98" r="1.2" fill="#fff"/>',
+      // næse
+      '<path d="M100 100 C96 112 94 118 100 121 C104 120 106 118 104 114" stroke="#c98e63" stroke-width="3" fill="none" stroke-linecap="round"/>',
+      // overskæg (stort, med krøller)
+      '<path d="M58 132 C60 118 82 116 100 124 C118 116 140 118 142 132 C146 126 150 128 148 136 C142 142 126 138 114 133 C108 131 104 130 100 131 C96 130 92 131 86 133 C74 138 58 142 52 136 C50 128 54 126 58 132 Z" fill="#2a1d16"/>',
+      // smil
+      '<path d="M84 144 Q100 156 116 144" stroke="#8a3b30" stroke-width="4" fill="none" stroke-linecap="round"/>',
+      // fløjte
+      '<path d="M88 164 Q100 190 112 164" stroke="#bbb" stroke-width="2.2" fill="none"/><rect x="104" y="180" width="14" height="8" rx="3" fill="#ffd23f" stroke="#222" stroke-width="1.5"/>',
+      // udskiftningstavle
+      '<g transform="rotate(8 166 140)"><rect x="140" y="112" width="52" height="38" rx="4" fill="#ffd60a" stroke="#14161c" stroke-width="3"/>',
+      '<text x="166" y="140" text-anchor="middle" font-family="Arial Black,Arial,sans-serif" font-size="22" font-weight="900" fill="#14161c">⇄</text></g>',
+      '</svg>'
+    ].join('');
+    $('pic').innerHTML = MORTEN_SVG;
+    const MORTEN_QUOTES = [
+      'Godt kæmpet, piger! Nu skal vi have friske ben på banen.',
+      'Jeg har en plan. Den er faktisk ret god.',
+      'Husk nu at holde formationen – og kig efter bussen!',
+      'Hold hovedet koldt og bolden varm. Så kører det.',
+      'Sektion 12 synger for jer. Giv dem noget at synge om!'
+    ];
+    let subPending = false, subLock = 0;
+    function updateRoster() {
+      const el = $('roster');
+      if (state === 'menu') { el.classList.remove('on'); return; }
+      const n = Math.min(logic.snake.length, NAMES.length);
+      const names = [];
+      for (let i = 0; i < n; i++) names.push(i === 0 ? '<b>' + nameFor(i) + '</b>' : nameFor(i));
+      const rest = logic.snake.length - n;
+      el.innerHTML = names.join(' · ') + (rest > 0 ? ' · +' + rest + ' Issaf' : '');
+      el.classList.add('on');
+    }
+    function startSubstitution() {
+      subPending = false;
+      state = 'sub';
+      subLock = 1.4;
+      // vælg en spiller (ikke lederen) til at gå ud; en spiller fra bænken kommer ind, ellers Issaf
+      const cand = [];
+      for (let i = 1; i < Math.min(girls.length, NAMES.length); i++) cand.push(i);
+      let outName = '', inName = 'Issaf';
+      if (cand.length) {
+        const idx = cand[Math.floor(Math.random() * cand.length)];
+        outName = roster[idx] || 'Issaf';
+        inName = bench.length ? bench.shift() : 'Issaf';
+        if (outName !== 'Issaf') bench.push(outName);
+        roster[idx] = inName;
+        if (girls[idx]) setGirlName(girls[idx], inName);
+      }
+      logic.relief += 3;
+      stepMs = logic.stepMs();
+      $('subWho').innerHTML = outName
+        ? 'Morten skifter: <span class="out">' + outName + ' ud</span> ➜ <span class="in">' + inName + ' ind</span>'
+        : 'Morten kigger på holdet…';
+      $('subQuote').textContent = '“' + MORTEN_QUOTES[Math.floor(Math.random() * MORTEN_QUOTES.length)] + '” – Morten, træner';
+      $('subGo').classList.add('wait');
+      $('sub').classList.remove('hidden');
+      sfx.whistle();
+      updateRoster();
+    }
+    function endSubstitution() {
+      $('sub').classList.add('hidden');
+      state = 'playing';
+      toast('Friske ben! Farten er sænket lidt.', 1800);
+    }
+    $('sub').addEventListener('click', () => { if (state === 'sub') primaryAction(); });
 
     /* ---------- input ---------- */
     const DIRS = {
@@ -1397,6 +1511,10 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       ballObj.userData.mesh.rotation.z += dt * 1.4;
 
       updatePad();
+      if (state === 'sub') {
+        subLock = Math.max(0, subLock - dt);
+        if (subLock === 0) $('subGo').classList.remove('wait');
+      }
       updateFlares(dt, time);
       updateBus(alpha, time);
 
@@ -1432,6 +1550,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       get girls() { return girls.length; },
       get busView() { return busView; },
       start: startRound,
+      primary: primaryAction,
       tick: doTick,
       forceStep: ms => { stepMs = ms; }
     };

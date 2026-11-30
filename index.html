@@ -45,6 +45,24 @@
   #pad button:active, #pad button.down { background:rgba(214,40,40,.85); transform:scale(.94); }
   #pad .pz { grid-column:2; grid-row:1; } #pad .pl { grid-column:1; grid-row:2; } #pad .pp { grid-column:2; grid-row:2; font-size:22px; }
   #pad .pr { grid-column:3; grid-row:2; } #pad .pd { grid-column:2; grid-row:3; }
+  #roster { position:fixed; top:68px; left:50%; transform:translateX(-50%); pointer-events:none; display:none;
+    background:rgba(10,25,10,.62); border:2px solid rgba(255,255,255,.25); border-radius:999px; padding:3px 12px;
+    font-size:10px; font-weight:800; letter-spacing:.02em; text-transform:uppercase; white-space:nowrap; max-width:96vw; overflow:hidden; text-overflow:ellipsis; }
+  #roster.on { display:block; } #roster b { color:#ffd60a; }
+  #sub { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; z-index:8; cursor:pointer;
+    background:radial-gradient(ellipse at center, rgba(5,15,40,.55), rgba(5,10,30,.88)); padding:16px; }
+  #sub.hidden { display:none; }
+  #subCard { text-align:center; max-width:420px; width:100%; }
+  #subTitle { font-size:clamp(26px,7vw,40px); font-weight:900; letter-spacing:.06em; color:#fff; text-shadow:0 4px 0 #c1121f; }
+  #pic { width:min(46vw,190px); aspect-ratio:200/220; margin:10px auto; border-radius:50%; overflow:hidden; border:5px solid #fff; box-shadow:0 8px 24px rgba(0,0,0,.5); background:#1c4aa0; }
+  #pic svg { width:100%; height:100%; display:block; }
+  #subWho { font-size:clamp(17px,4.6vw,22px); font-weight:900; margin:4px 0; }
+  #subWho .out { color:#ff6b6b; } #subWho .in { color:#8be28b; }
+  #subQuote { font-style:italic; color:#dfe9ff; margin:6px 0; font-size:clamp(14px,3.6vw,17px); }
+  #subFresh { color:#ffd60a; font-weight:800; font-size:13px; margin-top:6px; }
+  #subGo { display:inline-block; margin-top:14px; padding:12px 28px; border-radius:999px; background:#d62828; color:#fff; font-weight:900;
+    letter-spacing:.08em; text-transform:uppercase; box-shadow:0 5px 0 #7a1010; }
+  #subGo.wait { opacity:.45; }
   #err { display:none; position:fixed; inset:0; background:#0b1a2e; padding:40px; text-align:center; font-size:18px; }
   #mute { position:fixed; bottom:12px; right:12px; pointer-events:auto; cursor:pointer; user-select:none; font-size:12px; opacity:.8; }
 </style>
@@ -74,6 +92,17 @@
   <button class="pp" data-dir="pause" aria-label="Pause">&#10074;&#10074;</button>
   <button class="pr" data-dir="right" aria-label="Højre">&#9654;</button>
   <button class="pd" data-dir="down" aria-label="Ned">&#9660;</button>
+</div>
+<div id="roster"></div>
+<div id="sub" class="hidden">
+  <div id="subCard">
+    <div id="subTitle">Udskiftning!</div>
+    <div id="pic"></div>
+    <div id="subWho"></div>
+    <div id="subQuote"></div>
+    <div id="subFresh">Friske ben – farten sænkes lidt</div>
+    <div id="subGo" class="wait">Fortsæt</div>
+  </div>
 </div>
 <div id="flash"></div>
 <div id="toast"></div>
