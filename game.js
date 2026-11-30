@@ -437,7 +437,25 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     }
     const crowdGeo = new THREE.SphereGeometry(0.21, 8, 6);
     const crowdBodyGeo = new THREE.BoxGeometry(0.34, 0.32, 0.24);
+    // blød lysplet (romerlysets glød) og røg
+    function radialTexture(stops) {
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const g = c.getContext('2d');
+      const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+      stops.forEach(st => gr.addColorStop(st[0], st[1]));
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c);
+      setSRGB(t);
+      return t;
+    }
+    const glowTex = radialTexture([[0, 'rgba(255,250,220,1)'], [0.18, 'rgba(255,190,90,0.95)'], [0.45, 'rgba(255,60,20,0.45)'], [1, 'rgba(255,30,0,0)']]);
+    const smokeTex = radialTexture([[0, 'rgba(255,255,255,0.55)'], [0.5, 'rgba(255,255,255,0.22)'], [1, 'rgba(255,255,255,0)']]);
+    const lightScale = parseInt(THREE.REVISION, 10) >= 155 ? 1 : 0.06;   // nyere Three.js regner lysstyrke fysisk
     let field = null;
+    let flares = null;        // romerlysene på endetribunen (bygges i buildField)
+    let flareLevel = 0.35;    // 0–1: hvor kraftigt showet kører (højt under spillet)
+    let flareBoost = 0;       // kortvarigt ekstra gnist, når bolden spises
 
     function buildField() {
       if (field) {
@@ -551,7 +569,40 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
           new THREE.MeshBasicMaterial({ map: sectionBanner(), color: 0xe4e8f2, side: THREE.DoubleSide }));
         banner.position.set(0, 0.7 + bh / 2, 0.04);
         endStand.add(banner);
-        // to snore, så banneret ser ud til at hænge på tribunens kant
+        // romerlys: røde fakler, der blinker og ryger, rundt om i sektion 12
+      {
+        const count = Math.round(W * 1.1);
+        const items = [];
+        const smoke = [];
+        const span = (W + 10) * 0.8;
+        for (let i = 0; i < count; i++) {
+          const tier = 1 + (i % 3);
+          const h = (tier + 1) * 0.65;
+          const x = (i / (count - 1) - 0.5) * span + (Math.random() - 0.5) * 0.5;
+          const z = -(tier * 1.1 + 0.55);
+          const holder = new THREE.Group();
+          holder.position.set(x, h + 0.75, z);
+          const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.03, 0.42, 6), new THREE.MeshBasicMaterial({ color: 0x7a1010 }));
+          stick.position.y = 0.0;
+          holder.add(stick);
+          const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+          glow.position.y = 0.3;
+          holder.add(glow);
+          endStand.add(holder);
+          items.push({ glow, size: 0.9 + Math.random() * 0.5, f1: 7 + Math.random() * 9, f2: 2 + Math.random() * 3, p1: Math.random() * 6.3, p2: Math.random() * 6.3,
+            x: x / span + 0.5, offUntil: 0, nextBlink: Math.random() * 3 });
+          for (let k = 0; k < 2; k++) {
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, transparent: true, depthWrite: false, opacity: 0, color: 0xffb0a0, fog: false }));
+            endStand.add(sp);
+            smoke.push({ sprite: sp, base: holder.position, life: Math.random() * 3, speed: 0.5 + Math.random() * 0.4, drift: (Math.random() - 0.5) * 0.4 });
+          }
+        }
+        const light = new THREE.PointLight(0xff4a22, 0, 22, 2);
+        light.position.set(0, 3.4, 1.4);
+        endStand.add(light);
+        flares = { items, smoke, light, t0: Math.random() * 10 };
+      }
+      // to snore, så banneret ser ud til at hænge på tribunens kant
         [-1, 1].forEach(sx => {
           const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6), mat(0x222222));
           rope.position.set(sx * (bw / 2 - 0.1), 0.25, 0.04);
@@ -899,6 +950,44 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       });
     }
     let laneFor = null;
+    // Romerlysshow: hvert lys blinker for sig, ind imellem løber en bølge hen over sektionen,
+    // og hvert ~14. sekund blinker alle sammen i takt. Kraftigst, mens man spiller.
+    function updateFlares(dt, time) {
+      if (!flares) return;
+      const target = state === 'playing' ? 1 : 0.35;
+      flareLevel += (target - flareLevel) * (1 - Math.exp(-dt * 2));
+      flareBoost = Math.max(0, flareBoost - dt * 1.4);
+      const t = time + flares.t0;
+      const cyc = t % 14;
+      const unison = cyc > 11 && cyc < 13.4 ? (Math.floor((cyc - 11) / 0.4) % 2 === 0 ? 1.6 : 0.05) : 1;
+      const wavePos = ((t * 0.18) % 2) - 0.5;            // bølgens placering (0–1 over sektionen)
+      let sum = 0;
+      for (const f of flares.items) {
+        const flick = 0.55 + 0.25 * Math.sin(time * f.f1 + f.p1) + 0.2 * Math.sin(time * f.f2 * 2.3 + f.p2);
+        if (time > f.nextBlink) {                        // tilfældige "slukker et øjeblik"
+          f.offUntil = time + 0.08 + Math.random() * 0.2;
+          f.nextBlink = time + 0.6 + Math.random() * 2.8;
+        }
+        const off = time < f.offUntil ? 0.08 : 1;
+        const wave = Math.max(0, 1 - Math.abs(f.x - wavePos) * 5) * 0.9;
+        let v = (flick * off + wave) * unison * (0.25 + 0.75 * flareLevel) * (1 + flareBoost * 0.8);
+        v = Math.max(0, v);
+        sum += v;
+        f.glow.material.opacity = Math.min(1, v);
+        const sz = f.size * (0.6 + 0.6 * Math.min(1.6, v));
+        f.glow.scale.set(sz, sz, 1);
+      }
+      flares.light.intensity = lightScale * 26 * Math.min(2, sum / flares.items.length) * (0.3 + 0.7 * flareLevel);
+      for (const m of flares.smoke) {
+        m.life += dt * m.speed * (0.5 + flareLevel);
+        if (m.life > 3) m.life -= 3;
+        const k = m.life / 3;
+        m.sprite.position.set(m.base.x + m.drift * k * 2, m.base.y + 0.4 + k * 2.6, m.base.z + 0.1);
+        const sz = 0.5 + k * 2.2;
+        m.sprite.scale.set(sz, sz, 1);
+        m.sprite.material.opacity = Math.sin(Math.PI * k) * 0.16 * (0.3 + 0.7 * flareLevel);
+      }
+    }
     function updateBus(alpha, time) {
       if (!busView) { busObj.visible = false; lanes.forEach(m => { m.visible = false; }); laneFor = null; return; }
       const v = busView;
@@ -1158,6 +1247,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
 
     function applySwap() {
       burst(swapEaten.x, swapEaten.z);
+      if (!swapByBus) flareBoost = 1;
       if (swapByBus) { sfx.steal(); toast('🚌 Bus #19 spiste bolden! Ny bold på banen.', 2200); }
       else sfx.eat();
       swapByBus = false;
@@ -1307,6 +1397,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       ballObj.userData.mesh.rotation.z += dt * 1.4;
 
       updatePad();
+      updateFlares(dt, time);
       updateBus(alpha, time);
 
       // konfetti
