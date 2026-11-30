@@ -1,6 +1,6 @@
 'use strict';
 /* ==========================================================================
-   Fodboldpiger Snake  –  klassisk Nokia-snake med fodboldpiger og en bold.
+   KB Snake  –  klassisk Nokia-snake med fodboldpiger og en bold.
    Al 3D-grafik (piger, bold, bane, tribuner, konfetti) er bygget i kode med Three.js.
    Del 1: ren spillogik (ingen grafik, kan testes i Node)
    Del 2: Three.js-visning, input, lyd og HUD
@@ -401,7 +401,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       c.width = 512; c.height = 64;
       const g = c.getContext('2d');
       const cols = ['#d62828', '#ffffff', '#1d4e89', '#ffffff'];
-      const words = ['FODBOLD', 'PIGER', 'MÅL!', 'SNAKE'];
+      const words = ['KB', 'SNAKE', 'MÅL!', 'SNAKE'];
       for (let i = 0; i < 4; i++) {
         g.fillStyle = cols[i];
         g.fillRect(i * 128, 0, 128, 64);
@@ -1423,7 +1423,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     /* ---------- hovedløkke ---------- */
     buildGirls();
     hud();
-    overlay(true, 'Fodboldpiger', 'Snake', 'Få pigerne til at løbe efter bolden. Hver bold får en ny spiller med på holdet – men rør ikke banens kant eller dig selv!', 'Tryk for at spille');
+    overlay(true, 'KB Snake', 'Sektion 12 er klar', 'Få pigerne til at løbe efter bolden. Hver bold får en ny spiller med på holdet – men rør ikke banens kant eller dig selv!', 'Tryk for at spille');
 
     let last = performance.now();
     let time = 0;
