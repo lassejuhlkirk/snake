@@ -1285,12 +1285,16 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     }
 
     /* ---------- udskiftning med træner Morten ---------- */
+    // Morten er en moderne leder: han spørger ind til, hvordan spillerne har det, og vil høre deres forslag.
     const MORTEN_QUOTES = [
-      'Godt kæmpet, piger! Nu skal vi have friske ben på banen.',
-      'Jeg har en plan. Den er faktisk ret god.',
-      'Husk nu at holde formationen – og kig efter bussen!',
-      'Hold hovedet koldt og bolden varm. Så kører det.',
-      'Sektion 12 synger for jer. Giv dem noget at synge om!'
+      'Hvordan har I det derude, piger? Mærker I benene, eller har I masser af overskud?',
+      'Før jeg skifter: Hvordan føler I selv, det går? Jeg vil gerne høre jer.',
+      'Har I et forslag til, hvordan vi skal skifte? Jeg lytter – ingen forkerte svar.',
+      'Hvem synes I selv trænger til en pause? Jeg tager jeres mavefornemmelse med.',
+      'Jeg har en idé til udskiftningen, men hvad tænker I? Det er jo jeres bane.',
+      'Hvordan føles tempoet for jer lige nu? Sig til, hvis det er for højt eller for lavt.',
+      'Tak for indsatsen. Hvad har I brug for fra mig, så I kan give endnu mere?',
+      'Jeg vil gerne have, at alle føler sig hørt. Er der noget, jeg skal vide, før vi går i gang igen?'
     ];
     let subPending = false, subLock = 0, nextSubAt = 6;
     function updateRoster() {
