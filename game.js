@@ -8,6 +8,53 @@
 
 const GRID = 20;
 
+/* Busbane: 2 punkter (ret linje) eller 3 punkter (ét 90°-sving med afrundet hjørne).
+   Punkterne er feltkoordinater (kan ligge uden for banen). Returnerer tætte målepunkter med afstand d. */
+function buildBusPath(wps, R) {
+  const pts = [];
+  let acc = 0;
+  const push = (x, z) => {
+    if (pts.length) { const l = pts[pts.length - 1]; acc += Math.hypot(x - l.x, z - l.z); }
+    pts.push({ x, z, d: acc });
+  };
+  const seg = (a, b) => {
+    const L = Math.hypot(b.x - a.x, b.z - a.z);
+    const n = Math.max(1, Math.round(L / 0.1));
+    for (let i = 1; i <= n; i++) push(a.x + (b.x - a.x) * i / n, a.z + (b.z - a.z) * i / n);
+  };
+  push(wps[0].x, wps[0].z);
+  if (wps.length === 2) {
+    seg(wps[0], wps[1]);
+  } else {
+    const a = wps[0], c = wps[1], e = wps[2];
+    const l1 = Math.hypot(c.x - a.x, c.z - a.z), l2 = Math.hypot(e.x - c.x, e.z - c.z);
+    const r = Math.min(R || 1.2, l1 / 2, l2 / 2);
+    const u1 = { x: Math.sign(c.x - a.x), z: Math.sign(c.z - a.z) };
+    const u2 = { x: Math.sign(e.x - c.x), z: Math.sign(e.z - c.z) };
+    const pa = { x: c.x - u1.x * r, z: c.z - u1.z * r };
+    seg(a, pa);
+    const C = { x: pa.x + u2.x * r, z: pa.z + u2.z * r };
+    const steps = 12;
+    for (let i = 1; i <= steps; i++) {
+      const f = i / steps * Math.PI / 2;
+      push(C.x + r * (Math.cos(f) * -u2.x + Math.sin(f) * u1.x), C.z + r * (Math.cos(f) * -u2.z + Math.sin(f) * u1.z));
+    }
+    seg({ x: c.x + u2.x * r, z: c.z + u2.z * r }, e);
+  }
+  return { wps, pts, total: acc };
+}
+// Position på banen efter afstanden d (afgrænset til banens ender).
+function pathAt(path, d) {
+  const pts = path.pts;
+  if (d <= 0) return { x: pts[0].x, z: pts[0].z };
+  if (d >= path.total) { const l = pts[pts.length - 1]; return { x: l.x, z: l.z }; }
+  let lo = 0, hi = pts.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (pts[mid].d <= d) lo = mid; else hi = mid; }
+  const A = pts[lo], B = pts[hi];
+  const t = B.d === A.d ? 0 : (d - A.d) / (B.d - A.d);
+  return { x: A.x + (B.x - A.x) * t, z: A.z + (B.z - A.z) * t };
+}
+
 /* ------------------------------ Del 1: logik ------------------------------ */
 class SnakeLogic {
   // w = baneens bredde (x), h = længde (z); h er som standard lig w.
@@ -30,7 +77,7 @@ class SnakeLogic {
     this.score = 0;
     this.alive = true;
     this.won = false;
-    this.bus = null;                       // bus #19: { axis, line, dir, p, prevP, warn }
+    this.bus = null;                       // bus #19: { path, d, prevD, warn }
     this.busSteals = 0;
     this.busCountdown = this.nextBusDelay(true);
     this.ball = this.spawnBall();
@@ -41,8 +88,7 @@ class SnakeLogic {
   }
   spawnBall() {
     const occ = new Set(this.snake.map(s => s.z * this.w + s.x));
-    const b = this.bus;
-    const inLane = (x, z) => !!b && (b.axis === 'x' ? z === b.line : x === b.line);
+    const inLane = (x, z) => this.onBusPath(x, z);
     const free = [], freeOffLane = [];
     for (let z = 0; z < this.h; z++) {
       for (let x = 0; x < this.w; x++) {
@@ -55,6 +101,44 @@ class SnakeLogic {
     const pool = freeOffLane.length ? freeOffLane : free;
     if (!pool.length) return null;
     return pool[Math.floor(this.rng() * pool.length)];
+  }
+  // Ligger feltet på bussens kørebane? (hver ret strækning er et bånd, ét felt bredt)
+  onBusPath(x, z) {
+    const b = this.bus;
+    if (!b) return false;
+    const w = b.path.wps;
+    for (let i = 0; i + 1 < w.length; i++) {
+      const A = w[i], B = w[i + 1];
+      if (A.z === B.z && z === A.z && x >= Math.min(A.x, B.x) && x <= Math.max(A.x, B.x)) return true;
+      if (A.x === B.x && x === A.x && z >= Math.min(A.z, B.z) && z <= Math.max(A.z, B.z)) return true;
+    }
+    return false;
+  }
+  // Lægger en bane, der går gennem bolden: ret over banen eller med ét sving.
+  makeBusPath(ball) {
+    const W = this.w, H = this.h;
+    const axis = this.rng() < 0.5 ? 'x' : 'z';
+    const dir = this.rng() < 0.5 ? 1 : -1;
+    const straight = this.rng() < 0.4;
+    let wps;
+    if (axis === 'x') {
+      const sx = dir > 0 ? -2 : W + 1, ex = dir > 0 ? W + 1 : -2;
+      if (straight) wps = [{ x: sx, z: ball.z }, { x: ex, z: ball.z }];
+      else {
+        const r1 = Math.floor(this.rng() * H);
+        const dz = ball.z > r1 ? 1 : ball.z < r1 ? -1 : (this.rng() < 0.5 ? 1 : -1);
+        wps = [{ x: sx, z: r1 }, { x: ball.x, z: r1 }, { x: ball.x, z: dz > 0 ? H + 1 : -2 }];
+      }
+    } else {
+      const sz = dir > 0 ? -2 : H + 1, ez = dir > 0 ? H + 1 : -2;
+      if (straight) wps = [{ x: ball.x, z: sz }, { x: ball.x, z: ez }];
+      else {
+        const c1 = Math.floor(this.rng() * W);
+        const dx = ball.x > c1 ? 1 : ball.x < c1 ? -1 : (this.rng() < 0.5 ? 1 : -1);
+        wps = [{ x: c1, z: sz }, { x: c1, z: ball.z }, { x: dx > 0 ? W + 1 : -2, z: ball.z }];
+      }
+    }
+    return buildBusPath(wps, 1.2);
   }
   // Lægger en retningsændring i kø (maks. 3). Afviser 180°-vendinger og dubletter.
   turn(d) {
@@ -76,30 +160,27 @@ class SnakeLogic {
   busTick(res) {
     if (!this.bus) {
       if (--this.busCountdown <= 0 && this.ball) {
-        const axis = this.rng() < 0.5 ? 'x' : 'z';
-        const dir = this.rng() < 0.5 ? 1 : -1;
-        const line = axis === 'x' ? this.ball.z : this.ball.x;
-        const p0 = dir > 0 ? -1 : (axis === 'x' ? this.w : this.h);
-        this.bus = { axis, line, dir, p: p0, q: p0 * 3, prevP: p0, warn: 4 };
+        const path = this.makeBusPath(this.ball);
+        this.bus = { path, d: 0, prevD: 0, warn: 4 };
+        const f = path.wps[0];
         res.bus = 'spawn';
-        res.busView = { axis, line, dir, from: p0, to: p0, warn: true, gone: false };
+        res.busView = { path, from: 0, to: 0, warn: true, gone: false,
+          entry: f.x < 0 ? 'venstre' : f.x >= this.w ? 'højre' : f.z < 0 ? 'oven' : 'neden' };
       }
       return;
     }
     const b = this.bus;
-    b.prevP = b.p;
+    b.prevD = b.d;
     if (b.warn > 0) {
       b.warn--;
       res.bus = 'warn';
-      res.busView = { axis: b.axis, line: b.line, dir: b.dir, from: b.p, to: b.p, warn: true, gone: false };
+      res.busView = { path: b.path, from: 0, to: 0, warn: true, gone: false };
       return;
     }
-    // Bussen kører 2/3 felt pr. skridt (to delskridt á 1/3 felt) og er to felter lang.
-    // p er forreste felt, bussens midte ligger i p - dir/2.
-    if (b.q === undefined) b.q = Math.round(b.p * 3);
+    // Bussen kører 2/3 felt pr. skridt (to delskridt á 1/3 felt). Den tager bolden, når
+    // bussens midte kommer inden for 0,85 felt af boldens midte.
     for (let s = 1; s <= 2; s++) {
-      b.q += b.dir;
-      b.p = b.q / 3;
+      b.d += 1 / 3;
       if (this.ball && this.busCovers(b)) {
         const old = this.ball;
         const nb = this.spawnBall();
@@ -112,9 +193,8 @@ class SnakeLogic {
         }
       }
     }
-    const len = b.axis === 'x' ? this.w : this.h;
-    const gone = b.dir > 0 ? b.p >= len + 1 : b.p <= -2;
-    res.busView = { axis: b.axis, line: b.line, dir: b.dir, from: b.prevP, to: b.p, warn: false, gone };
+    const gone = b.d >= b.path.total;
+    res.busView = { path: b.path, from: b.prevD, to: Math.min(b.d, b.path.total), warn: false, gone };
     if (gone) {
       this.bus = null;
       this.busCountdown = this.nextBusDelay(false);
@@ -122,10 +202,8 @@ class SnakeLogic {
     }
   }
   busCovers(b) {
-    const ball = this.ball;
-    const along = b.axis === 'x' ? ball.x : ball.z;
-    const across = b.axis === 'x' ? ball.z : ball.x;
-    return across === b.line && Math.abs(along - (b.p - b.dir * 0.5)) < 1;
+    const c = pathAt(b.path, b.d);
+    return Math.hypot(this.ball.x - c.x, this.ball.z - c.z) < 0.85;
   }
   stepSnake() {
     if (!this.alive) return { type: 'dead' };
@@ -164,7 +242,7 @@ class SnakeLogic {
   stepMs() { return Math.max(80, 170 - this.balls * 4); }
 }
 
-if (typeof module !== 'undefined' && module.exports) module.exports = { SnakeLogic, GRID };
+if (typeof module !== 'undefined' && module.exports) module.exports = { SnakeLogic, GRID, buildBusPath, pathAt };
 
 /* ---------------------------- Del 2: visning ------------------------------ */
 if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
@@ -453,11 +531,9 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         field.add(g);
       });
 
-      // bussens klippeplaner og advarselsbane følger banens størrelse
+      // bussens klippeplaner følger banens størrelse
       busClip[0].constant = W / 2 + 0.1; busClip[1].constant = W / 2 + 0.1;
       busClip[2].constant = H / 2 + 0.1; busClip[3].constant = H / 2 + 0.1;
-      laneH.geometry.dispose(); laneH.geometry = new THREE.PlaneGeometry(W, 1);
-      laneV.geometry.dispose(); laneV.geometry = new THREE.PlaneGeometry(1, H);
     }
 
     (function stars() {
@@ -493,15 +569,43 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       return t;
     }
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+    // spillernes navne: de første seks i rækkefølge, resten hedder Issaf
+    const NAMES = ['Agnethe', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba'];
+    const nameFor = i => (i < NAMES.length ? NAMES[i] : 'Issaf');
+    const nameTexCache = {};
+    function nameTexture(name, pill) {
+      const key = name + (pill ? '|pill' : '|shirt');
+      if (nameTexCache[key]) return nameTexCache[key];
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 64;
+      const g = c.getContext('2d');
+      if (pill) {
+        g.fillStyle = 'rgba(255,255,255,0.92)';
+        const r = 30, x = 6, y = 6, w = 244, h = 52;
+        g.beginPath();
+        g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.arc(x + w - r, y + h / 2, h / 2, -Math.PI / 2, Math.PI / 2);
+        g.lineTo(x + r, y + h); g.arc(x + r, y + h / 2, h / 2, Math.PI / 2, Math.PI * 1.5);
+        g.closePath(); g.fill();
+        g.lineWidth = 3; g.strokeStyle = '#d62828'; g.stroke();
+      }
+      g.fillStyle = pill ? '#1b1b1b' : '#c1121f';
+      g.font = 'bold ' + (pill ? 34 : 40) + 'px sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(name.toUpperCase(), 128, 34);
+      const t = new THREE.CanvasTexture(c);
+      setSRGB(t);
+      nameTexCache[key] = t;
+      return t;
+    }
 
     function makeGirl(index, isCaptain) {
       const root = new THREE.Group();
       root.rotation.order = 'YXZ';
       const skin = SKINS[index % SKINS.length];
       const hair = isCaptain ? 0x6a2c1a : HAIRS[(index * 3 + 1) % HAIRS.length];
-      const jersey = isCaptain ? 0xffd60a : 0xd62828;
-      const shorts = isCaptain ? 0xd62828 : 0xffffff;
-      const sock = isCaptain ? 0xffd60a : 0xd62828;
+      const jersey = 0xffffff;          // hvide trøjer
+      const shorts = 0xd62828;
+      const sock = 0xd62828;
 
       const body = new THREE.Group();
       root.add(body);
@@ -511,7 +615,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       const sh = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.13, 0.19), mat(shorts));
       sh.position.y = 0.4; body.add(sh);
       // trøje-krave og stribe
-      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.325, 0.045, 0.195), mat(isCaptain ? 0x222222 : 0xffffff));
+      const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.325, 0.045, 0.195), mat(isCaptain ? 0xffd60a : 0xd62828));
       stripe.position.y = 0.6; body.add(stripe);
 
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), mat(skin));
@@ -531,7 +635,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       tail.scale.set(0.8, 2.0, 0.8);
       tail.position.set(0, -0.08, -0.04);
       tailPivot.add(tail);
-      const band = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), mat(isCaptain ? 0xffffff : 0xffd60a));
+      const band = new THREE.Mesh(new THREE.SphereGeometry(0.03, 6, 6), mat(isCaptain ? 0xffd60a : 0xd62828));
       band.position.set(0, 0.0, -0.01);
       tailPivot.add(band);
       body.add(tailPivot);
@@ -546,7 +650,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.03, 0.14, 8), mat(skin));
         lower.position.y = -0.15; p.add(lower);
         if (isCaptain && s === -1) {
-          const band2 = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.035, 8), mat(0xffffff));
+          const band2 = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.035, 8), mat(0xffd60a));
           band2.position.y = -0.1; p.add(band2);
         }
         body.add(p);
@@ -572,11 +676,22 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       let n = index + 1;
       if (isCaptain) n = 10; else if (n >= 10) n++;
       n = ((n - 1) % 99) + 1;
-      const numMat = new THREE.MeshBasicMaterial({ map: numberTexture(n, isCaptain ? '#111111' : '#ffffff'), transparent: true });
-      const num = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), numMat);
-      num.position.set(0, 0.585, -0.0955);
+      const numMat = new THREE.MeshBasicMaterial({ map: numberTexture(n, '#c1121f'), transparent: true });
+      const num = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.17), numMat);
+      num.position.set(0, 0.535, -0.0955);
       num.rotation.y = Math.PI;
       body.add(num);
+      // navn: lille skilt på trøjens ryg og et svævende navneskilt over hovedet
+      const name = nameFor(index);
+      const nameMat = new THREE.MeshBasicMaterial({ map: nameTexture(name, false), transparent: true });
+      const nameBack = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 0.07), nameMat);
+      nameBack.position.set(0, 0.655, -0.0955);
+      nameBack.rotation.y = Math.PI;
+      body.add(nameBack);
+      const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture(name, true), transparent: true }));
+      tag.position.set(0, 1.12, 0);
+      tag.scale.set(0.66, 0.165, 1);
+      body.add(tag);
 
       shadowAll(root, true, false);
       num.castShadow = false;
@@ -707,21 +822,37 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     }
     const busObj = makeBus();
     scene.add(busObj);
-    // advarselsbane (gul stribe i den række/kolonne, bussen kører ad)
+    // advarselsbane: gule striber langs hele busruten (én pr. ret strækning)
     const laneMat = new THREE.MeshBasicMaterial({ color: 0xffd60a, transparent: true, opacity: 0.0, depthWrite: false });
-    const laneH = new THREE.Mesh(new THREE.PlaneGeometry(GW, 1), laneMat);
-    const laneV = new THREE.Mesh(new THREE.PlaneGeometry(1, GH), laneMat);
-    [laneH, laneV].forEach(m => { m.rotation.x = -Math.PI / 2; m.position.y = 0.03; m.visible = false; scene.add(m); });
+    const lanes = [0, 1].map(() => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), laneMat);
+      m.rotation.x = -Math.PI / 2; m.position.y = 0.03; m.visible = false; scene.add(m);
+      return m;
+    });
     buildField();
     fitCamera();
-    let busView = null; // { axis, line, dir, from, to, warn, gone }
+    let busView = null; // { path, from, to, warn, gone }
+    // lægger stribemeshene ud langs rutens rette strækninger, afskåret til banen
+    function layoutLanes(path) {
+      const w = path.wps;
+      lanes.forEach((m, i) => {
+        if (i + 1 >= w.length) { m.visible = false; return; }
+        const A = w[i], B = w[i + 1];
+        let x0 = Math.min(A.x, B.x) - 0.5, x1 = Math.max(A.x, B.x) + 0.5;
+        let z0 = Math.min(A.z, B.z) - 0.5, z1 = Math.max(A.z, B.z) + 0.5;
+        x0 = Math.max(x0, -0.5); x1 = Math.min(x1, GW - 0.5);
+        z0 = Math.max(z0, -0.5); z1 = Math.min(z1, GH - 0.5);
+        if (x1 <= x0 || z1 <= z0) { m.visible = false; return; }
+        m.visible = true;
+        m.scale.set(x1 - x0, z1 - z0, 1);
+        m.position.set(cellX((x0 + x1) / 2), 0.03, cellZ((z0 + z1) / 2));
+      });
+    }
+    let laneFor = null;
     function updateBus(alpha, time) {
-      if (!busView) { busObj.visible = false; laneH.visible = laneV.visible = false; return; }
+      if (!busView) { busObj.visible = false; lanes.forEach(m => { m.visible = false; }); laneFor = null; return; }
       const v = busView;
-      const horiz = v.axis === 'x';
-      laneH.visible = horiz; laneV.visible = !horiz;
-      const lane = horiz ? laneH : laneV;
-      if (horiz) lane.position.set(0, 0.03, cellZ(v.line)); else lane.position.set(cellX(v.line), 0.03, 0);
+      if (laneFor !== v.path) { layoutLanes(v.path); laneFor = v.path; }
       if (v.warn) {
         laneMat.opacity = 0.18 + 0.2 * (0.5 + 0.5 * Math.sin(time * 14));
         busObj.visible = false;
@@ -729,17 +860,16 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       }
       laneMat.opacity = 0.14;
       busObj.visible = true;
-      const head = lerp(v.from, v.to, alpha);
-      const c = head - v.dir * 0.5;
-      if (horiz) {
-        busObj.position.set(cellX(c), 0, cellZ(v.line));
-        busObj.rotation.y = v.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
-      } else {
-        busObj.position.set(cellX(v.line), 0, cellZ(c));
-        busObj.rotation.y = v.dir > 0 ? 0 : Math.PI;
-      }
-      // taget: teksten drejes mod verden, så den læses fra venstre mod højre (vandret bane) eller oppefra og ned
-      busObj.userData.roofPivot.rotation.y = (horiz ? 0 : -Math.PI / 2) - busObj.rotation.y;
+      const d = lerp(v.from, v.to, alpha);
+      const c = pathAt(v.path, d);
+      const ahead = pathAt(v.path, d + 0.5), behind = pathAt(v.path, d - 0.5);
+      const hx = ahead.x - behind.x, hz = ahead.z - behind.z;
+      busObj.position.set(cellX(c.x), 0, cellZ(c.z));
+      if (hx !== 0 || hz !== 0) busObj.rotation.y = Math.atan2(hx, hz);
+      // taget: teksten læses fra venstre mod højre (eller oppefra og ned på lodrette strækninger)
+      const th = busObj.rotation.y;
+      const sgn = Math.abs(Math.sin(th)) > 0.35 ? Math.sign(Math.sin(th)) : Math.sign(Math.cos(th)) || 1;
+      busObj.userData.roofPivot.rotation.y = sgn > 0 ? -Math.PI / 2 : Math.PI / 2;
       busObj.position.y = Math.sin(time * 30) * 0.008; // lille motorryst
     }
 
@@ -954,8 +1084,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       busView = res.busView || null;
       if (res.bus === 'spawn') {
         const v = res.busView;
-        const from = v.axis === 'x' ? (v.dir > 0 ? 'venstre' : 'højre') : (v.dir > 0 ? 'oven' : 'neden');
-        toast('🚌 Bus #19 på vej fra ' + from + '!', 2600);
+        toast('🚌 Bus #19 på vej fra ' + v.entry + '!', 2600);
         sfx.honk();
       }
       if (res.type === 'eat' || res.type === 'win') {
