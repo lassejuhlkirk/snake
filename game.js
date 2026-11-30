@@ -1242,9 +1242,9 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       fetch(SB_URL + '/rest/v1/scores?select=name,score&order=score.desc&limit=10', { headers: sbHead })
         .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
         .then(rows => { board = rows.filter(r => r && r.name).map(r => ({ name: String(r.name), score: Number(r.score) || 0 })); renderBoard(); })
-        .catch(() => { renderBoard('Kunne ikke hente topliste'); });
+        .catch(e => { console.warn('hent topliste', e); sbMsg = 'Kunne ikke hente topliste: ' + (e && e.message || e); renderBoard('Kunne ikke hente topliste'); });
     }
-    let board = [], dbCol = null, playerName = '';
+    let board = [], dbCol = null, playerName = '', sbMsg = '';
     try { playerName = localStorage.getItem('fs_name') || ''; } catch (e) { /* ignorer */ }
     const nameInput = $('playerName');
     if (nameInput) {
@@ -1261,6 +1261,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       const h = document.createElement('div'); h.className = 'bh';
       h.textContent = (dbCol || sbOn) ? '🏆 Topliste' : '🏆 Din topliste';
       el.appendChild(h);
+      if (sbMsg) { const m = document.createElement('div'); m.className = 'br'; m.style.cssText = 'font-size:12px;opacity:.85;display:block'; m.textContent = sbMsg; el.appendChild(m); }
       if (!board.length) { const d = document.createElement('div'); d.className = 'br'; d.textContent = note || 'Ingen scores endnu – bliv den første!'; el.appendChild(d); return; }
       board.slice(0, 10).forEach((r, i) => {
         const d = document.createElement('div'); d.className = 'br' + (playerName && r.name.toLowerCase() === playerName.toLowerCase() ? ' me' : '');
@@ -1278,7 +1279,9 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       if (score <= 0) return;
       if (sbOn) {
         fetch(SB_URL + '/rest/v1/rpc/submit_score', { method: 'POST', headers: sbHead, body: JSON.stringify({ p_name: name, p_score: score }) })
-          .then(() => sbLoad()).catch(() => {});
+          .then(r => r.ok ? r.text().then(() => { sbMsg = '✓ Din score er gemt'; sbLoad(); })
+            : r.text().then(t => { sbMsg = 'Kunne ikke gemme (' + r.status + ') ' + t.slice(0, 90); console.warn('submit_score', r.status, t); renderBoard(); }))
+          .catch(e => { sbMsg = 'Ingen forbindelse til databasen: ' + (e && e.message || e); console.warn(e); renderBoard(); });
       } else if (dbCol) {
         const id = name.toLowerCase().replace(/[^a-z0-9æøå]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'anonym';
         const ref = dbCol.doc(id);
