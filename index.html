@@ -46,16 +46,23 @@
   #pad .pz { grid-column:2; grid-row:1; } #pad .pl { grid-column:1; grid-row:2; } #pad .pp { grid-column:2; grid-row:2; font-size:22px; }
   #pad .pr { grid-column:3; grid-row:2; } #pad .pd { grid-column:2; grid-row:3; }
   #roster { position:fixed; top:68px; left:50%; transform:translateX(-50%); pointer-events:none; display:none;
-    background:rgba(10,25,10,.62); border:2px solid rgba(255,255,255,.25); border-radius:999px; padding:3px 12px;
-    font-size:10px; font-weight:800; letter-spacing:.02em; text-transform:uppercase; white-space:nowrap; max-width:96vw; overflow:hidden; text-overflow:ellipsis; }
+    background:rgba(10,25,10,.62); border:2px solid rgba(255,255,255,.25); border-radius:14px; padding:3px 12px;
+    font-size:10px; font-weight:800; letter-spacing:.02em; text-transform:uppercase; white-space:normal; text-align:center; line-height:1.35; max-width:94vw; }
   #roster.on { display:block; } #roster b { color:#ffd60a; }
   #sub { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; z-index:8; cursor:pointer;
     background:radial-gradient(ellipse at center, rgba(5,15,40,.55), rgba(5,10,30,.88)); padding:16px; }
   #sub.hidden { display:none; }
   #subCard { text-align:center; max-width:420px; width:100%; }
   #subTitle { font-size:clamp(26px,7vw,40px); font-weight:900; letter-spacing:.06em; color:#fff; text-shadow:0 4px 0 #c1121f; }
-  #pic { width:min(46vw,190px); aspect-ratio:200/220; margin:10px auto; border-radius:50%; overflow:hidden; border:5px solid #fff; box-shadow:0 8px 24px rgba(0,0,0,.5); background:#1c4aa0; }
-  #pic svg { width:100%; height:100%; display:block; }
+  #subSponsor { display:inline-block; margin-top:6px; padding:4px 14px; border-radius:999px; background:#ffd60a; color:#14161c; font-weight:800; font-size:13px; letter-spacing:.03em; }
+  #subSponsor b { text-transform:uppercase; letter-spacing:.08em; }
+  #picWrap { position:relative; width:min(46vw,190px); margin:12px auto 6px; }
+  #pic { width:100%; aspect-ratio:1; border-radius:50%; overflow:hidden; border:5px solid #fff; box-shadow:0 8px 24px rgba(0,0,0,.5); background:#1c4aa0; }
+  #pic img { width:100%; height:100%; object-fit:cover; display:block; }
+  #board { position:absolute; right:-16%; bottom:2%; transform:rotate(8deg); background:#ffd60a; color:#14161c; border:3px solid #14161c;
+    border-radius:6px; padding:3px 9px 2px; font-weight:900; font-size:22px; line-height:1; text-align:center; box-shadow:0 4px 10px rgba(0,0,0,.45); }
+  #board small { display:block; font-size:10px; letter-spacing:.08em; text-transform:uppercase; margin-top:2px; }
+  #picName { display:inline-block; margin-bottom:4px; padding:2px 12px; border-radius:999px; background:rgba(255,255,255,.16); font-weight:800; font-size:12px; letter-spacing:.08em; text-transform:uppercase; }
   #subWho { font-size:clamp(17px,4.6vw,22px); font-weight:900; margin:4px 0; }
   #subWho .out { color:#ff6b6b; } #subWho .in { color:#8be28b; }
   #subQuote { font-style:italic; color:#dfe9ff; margin:6px 0; font-size:clamp(14px,3.6vw,17px); }
@@ -97,7 +104,12 @@
 <div id="sub" class="hidden">
   <div id="subCard">
     <div id="subTitle">Udskiftning!</div>
-    <div id="pic"></div>
+    <div id="subSponsor">Udskiftning sponsoreret af <b>Gavmil</b></div>
+    <div id="picWrap">
+      <div id="pic"><img src="morten.jpg" alt="Træner Morten"></div>
+      <div id="board">&#8644;<small>Gavmil</small></div>
+    </div>
+    <div id="picName">Træner Morten</div>
     <div id="subWho"></div>
     <div id="subQuote"></div>
     <div id="subFresh">Friske ben – farten sænkes lidt</div>
