@@ -308,6 +308,8 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
     const camBase = new THREE.Vector3();
     const tmpV = new THREE.Vector3();
+    let unitPx = 30;          // cirka hvor mange skærm-pixels én verdensenhed fylder (sættes i fitCamera)
+    let onScaleChange = null; // kaldes, når skalaen ændres (navneskiltene tilpasses)
     // Finder den mindste afstand, hvor hele banen er i billedet, og skubber banen op/ned,
     // så den ligger midt imellem pointlinjen foroven og pileknapperne forneden.
     function fitCamera() {
@@ -336,6 +338,8 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         if (ok) break;
       }
       camBase.copy(camera.position);
+      unitPx = h / (2 * d * Math.tan(camera.fov * Math.PI / 360));
+      if (onScaleChange) onScaleChange();
       const cy = (padPx - HUD_PX) / h;   // midten af det frie felt (NDC, positiv = op)
       if (camera.setViewOffset) camera.setViewOffset(w, h, 0, cy * h / 2, w, h);
       camera.updateProjectionMatrix();
@@ -411,6 +415,26 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       return t;
     }
     const adTex = adTexture();
+    // Banneret på endetribunen: blå bund og hvide blokbogstaver, som tifoen på billedet
+    function sectionBanner() {
+      const c = document.createElement('canvas');
+      c.width = 1024; c.height = 160;
+      const g = c.getContext('2d');
+      const grad = g.createLinearGradient(0, 0, 0, 160);
+      grad.addColorStop(0, '#2a62c4'); grad.addColorStop(1, '#123b86');
+      g.fillStyle = grad; g.fillRect(0, 0, 1024, 160);
+      g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 6; g.strokeRect(8, 8, 1008, 144);
+      g.font = 'bold 112px Impact, "Arial Black", sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.lineJoin = 'round';
+      g.lineWidth = 10; g.strokeStyle = '#0a2a66';
+      g.strokeText('SEKTION 12', 512, 86);
+      g.fillStyle = '#f4f6fb';
+      g.fillText('SEKTION 12', 512, 86);
+      const t = new THREE.CanvasTexture(c);
+      setSRGB(t);
+      return t;
+    }
     const crowdGeo = new THREE.SphereGeometry(0.21, 8, 6);
     const crowdBodyGeo = new THREE.BoxGeometry(0.34, 0.32, 0.24);
     let field = null;
@@ -476,7 +500,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       goal(Ez + 0.6, 1);
 
       // tribuner med publikum (instanced)
-      const stand = (px, pz, rotY, length) => {
+      const stand = (px, pz, rotY, length, white) => {
         const grp = new THREE.Group();
         grp.position.set(px, 0, pz);
         grp.rotation.y = rotY;
@@ -500,12 +524,14 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
             d.position.set(u, h + 0.16, z);
             d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); d.updateMatrix();
             bodies.setMatrixAt(idx, d.matrix);
-            col.setHSL(Math.random(), 0.65, 0.5);
+            if (white) col.setHSL(0.6, 0.15 * Math.random(), 0.9 + Math.random() * 0.1);   // hvide trøjer/overtøj
+            else col.setHSL(Math.random(), 0.65, 0.5);
             bodies.setColorAt(idx, col);
             d.position.y = h + 0.5;
             d.updateMatrix();
             heads.setMatrixAt(idx, d.matrix);
-            col.setHex(skins[Math.floor(Math.random() * skins.length)]);
+            if (white) col.setHSL(0.6, 0.1 * Math.random(), 0.82 + Math.random() * 0.12);   // hvide huer/hoveder
+            else col.setHex(skins[Math.floor(Math.random() * skins.length)]);
             heads.setColorAt(idx, col);
             idx++;
           }
@@ -515,10 +541,25 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
         grp.add(heads); grp.add(bodies);
         field.add(grp);
+        return grp;
       };
-      stand(0, -(Ez + 2.4), 0, W + 10);
-      stand(Ex + 1.4, 0, -Math.PI / 2, H + 4);
-      stand(-(Ex + 1.4), 0, Math.PI / 2, H + 4);
+      // endetribunen (bag det fjerneste mål): hvide tilskuere og banneret "SEKTION 12"
+      const endStand = stand(0, -(Ez + 2.4), 0, W + 10, true);
+      {
+        const bw = Math.min(W * 0.85, 11), bh = bw / 6.4;
+        const banner = new THREE.Mesh(new THREE.PlaneGeometry(bw, bh),
+          new THREE.MeshBasicMaterial({ map: sectionBanner(), color: 0xe4e8f2, side: THREE.DoubleSide }));
+        banner.position.set(0, 0.7 + bh / 2, 0.04);
+        endStand.add(banner);
+        // to snore, så banneret ser ud til at hænge på tribunens kant
+        [-1, 1].forEach(sx => {
+          const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.9, 6), mat(0x222222));
+          rope.position.set(sx * (bw / 2 - 0.1), 0.25, 0.04);
+          endStand.add(rope);
+        });
+      }
+      stand(Ex + 1.4, 0, -Math.PI / 2, H + 4, false);
+      stand(-(Ex + 1.4), 0, Math.PI / 2, H + 4, false);
 
       // lysmaster (kulisse)
       [-1, 1].forEach(sx => {
@@ -572,6 +613,16 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     // spillernes navne: de første seks i rækkefølge, resten hedder Issaf
     const NAMES = ['Agnethe', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba'];
     const nameFor = i => (i < NAMES.length ? NAMES[i] : 'Issaf');
+    // Navneskiltets størrelse følger skærmen: altid ca. 20 pixels højt, så navnet kan læses på en telefon.
+    // Hver anden spiller får skiltet i et højere lag, så naboer ikke dækker hinanden.
+    function applyTag(girl) {
+      const u = girl.userData;
+      if (!u.tag) return;
+      const px = window.innerWidth < 600 ? 22 : 19;
+      const h = Math.min(1.0, px / unitPx) / 1.08;
+      u.tag.scale.set(h * 4, h, 1);
+      u.tag.position.set(0, 0.98 + h / 2 + (u.index % 2) * h * 1.05, 0);
+    }
     const nameTexCache = {};
     function nameTexture(name, pill) {
       const key = name + (pill ? '|pill' : '|shirt');
@@ -689,19 +740,18 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       nameBack.rotation.y = Math.PI;
       body.add(nameBack);
       const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: nameTexture(name, true), transparent: true }));
-      tag.position.set(0, 1.12, 0);
-      tag.scale.set(0.66, 0.165, 1);
       body.add(tag);
 
       shadowAll(root, true, false);
       num.castShadow = false;
 
       root.userData = {
-        body, legs, arms, tailPivot,
+        body, legs, arms, tailPivot, tag, index,
         phase: Math.random() * Math.PI * 2, run: 0, ang: Math.PI / 2, targetAng: Math.PI / 2,
         from: new THREE.Vector3(), to: new THREE.Vector3(), fall: 0
       };
       root.scale.setScalar(1.08);
+      applyTag(root);
       return root;
     }
 
@@ -943,6 +993,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
 
     /* ---------- piger der følger slangen ---------- */
     let girls = [];
+    onScaleChange = () => girls.forEach(applyTag);
     function clearGirls() {
       girls.forEach(g => scene.remove(g));
       girls = [];
