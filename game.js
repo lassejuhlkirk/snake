@@ -1287,7 +1287,6 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     /* ---------- udskiftning med træner Morten ---------- */
     // Morten er en moderne leder: han spørger ind til, hvordan spillerne har det, og vil høre deres forslag.
     const MORTEN_QUOTES = [
-      'Hvordan har I det derude, piger? Mærker I benene, eller har I masser af overskud?',
       'Før jeg skifter: Hvordan føler I selv, det går? Jeg vil gerne høre jer.',
       'Har I et forslag til, hvordan vi skal skifte? Jeg lytter – ingen forkerte svar.',
       'Hvem synes I selv trænger til en pause? Jeg tager jeres mavefornemmelse med.',
