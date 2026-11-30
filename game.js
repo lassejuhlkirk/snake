@@ -396,23 +396,42 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     scene.add(ground);
 
     // reklamebander rundt om banen (med åbning ved målene)
+    const adClones = [];   // alle banderne har en kopi af teksturen (de skal opdateres, når logoet er hentet)
     function adTexture() {
       const c = document.createElement('canvas');
       c.width = 512; c.height = 64;
       const g = c.getContext('2d');
-      const cols = ['#d62828', '#ffffff', '#1d4e89', '#ffffff'];
-      const words = ['KB', 'SNAKE', 'MÅL!', 'SNAKE'];
-      for (let i = 0; i < 4; i++) {
-        g.fillStyle = cols[i];
-        g.fillRect(i * 128, 0, 128, 64);
-        g.fillStyle = i % 2 ? '#d62828' : '#ffffff';
-        g.font = 'bold 30px sans-serif';
-        g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(words[i], i * 128 + 64, 34);
-      }
+      const cols = ['#d62828', '#ffffff', '#9af5c8', '#ffffff'];
+      const fg = ['#ffffff', '#d62828', '#234d43', '#d62828'];
+      const words = ['KB', 'SNAKE', 'GAVMIL', 'MÅL!'];
+      const draw = (withLogo) => {
+        for (let i = 0; i < 4; i++) {
+          g.fillStyle = cols[i];
+          g.fillRect(i * 128, 0, 128, 64);
+          g.fillStyle = fg[i];
+          g.font = 'bold 30px sans-serif';
+          g.textAlign = 'center'; g.textBaseline = 'middle';
+          if (i === 2) {                       // Gavmil-sponsorfeltet: logo + navn
+            g.font = 'bold 16px sans-serif';
+            g.fillText(words[i], i * 128 + (withLogo ? 90 : 64), 34);
+          } else g.fillText(words[i], i * 128 + 64, 34);
+        }
+      };
+      draw(false);
       const t = new THREE.CanvasTexture(c);
       setSRGB(t);
       t.wrapS = THREE.RepeatWrapping;
+      // Gavmil-logoet tegnes på, når billedet er hentet
+      try {
+        const img = new Image();
+        img.onload = () => {
+          draw(true);
+          g.drawImage(img, 2 * 128 + 6, 10, 44, 44);
+          t.needsUpdate = true;
+          adClones.forEach(ct => { ct.needsUpdate = true; });
+        };
+        img.src = 'gavmil.png';
+      } catch (e) { /* uden logo */ }
       return t;
     }
     const adTex = adTexture();
@@ -479,6 +498,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       const board = (w, d, x, z, repeat) => {
         const t = adTex.clone();
         t.needsUpdate = true;
+        adClones.push(t);
         t.repeat.set(repeat, 1);
         const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.55, d), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
         m.position.set(x, 0.275, z);
