@@ -80,7 +80,7 @@ class SnakeLogic {
         const dir = this.rng() < 0.5 ? 1 : -1;
         const line = axis === 'x' ? this.ball.z : this.ball.x;
         const p0 = dir > 0 ? -1 : (axis === 'x' ? this.w : this.h);
-        this.bus = { axis, line, dir, p: p0, prevP: p0, warn: 4 };
+        this.bus = { axis, line, dir, p: p0, q: p0 * 3, prevP: p0, warn: 4 };
         res.bus = 'spawn';
         res.busView = { axis, line, dir, from: p0, to: p0, warn: true, gone: false };
       }
@@ -94,9 +94,12 @@ class SnakeLogic {
       res.busView = { axis: b.axis, line: b.line, dir: b.dir, from: b.p, to: b.p, warn: true, gone: false };
       return;
     }
-    // Bussen kører to felter pr. skridt og er to felter lang (hoved p, hale p - dir).
+    // Bussen kører 2/3 felt pr. skridt (to delskridt á 1/3 felt) og er to felter lang.
+    // p er forreste felt, bussens midte ligger i p - dir/2.
+    if (b.q === undefined) b.q = Math.round(b.p * 3);
     for (let s = 1; s <= 2; s++) {
-      b.p += b.dir;
+      b.q += b.dir;
+      b.p = b.q / 3;
       if (this.ball && this.busCovers(b)) {
         const old = this.ball;
         const nb = this.spawnBall();
@@ -122,7 +125,7 @@ class SnakeLogic {
     const ball = this.ball;
     const along = b.axis === 'x' ? ball.x : ball.z;
     const across = b.axis === 'x' ? ball.z : ball.x;
-    return across === b.line && (along === b.p || along === b.p - b.dir);
+    return across === b.line && Math.abs(along - (b.p - b.dir * 0.5)) < 1;
   }
   stepSnake() {
     if (!this.alive) return { type: 'dead' };
@@ -653,7 +656,16 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       add(new THREE.BoxGeometry(W, 0.38, L), yellow, 0, 0.39, 0);                    // underkrop
       add(new THREE.BoxGeometry(W - 0.02, 0.36, L - 0.04), yellow, 0, 0.76, 0);      // overkrop
       add(new THREE.BoxGeometry(W + 0.004, 0.05, L + 0.004), std(0x2a2d33), 0, 0.27, 0); // sokkel
-      add(new THREE.BoxGeometry(W, 0.04, L), std(0xf2f2f2), 0, 0.96, 0);             // tag
+      add(new THREE.BoxGeometry(W, 0.04, L), std(0xffc800), 0, 0.96, 0);             // gult tag
+      // "BUS #19" på taget (drejes i updateBus, så teksten altid kan læses fra kameraet)
+      const roofTex = busTexture('BUS #19', '#111111', '#ffc800', 512, 192, 'bold 104px sans-serif');
+      const roofPivot = new THREE.Group();
+      roofPivot.position.y = 0.985;
+      const roofText = new THREE.Mesh(new THREE.PlaneGeometry(1.62, 0.6), basic({ map: roofTex }));
+      roofText.rotation.x = -Math.PI / 2;
+      roofPivot.add(roofText);
+      g.add(roofPivot);
+      g.userData.roofPivot = roofPivot;
       // vinduer langs siderne
       [-1, 1].forEach(s => {
         for (let i = 0; i < 4; i++) {
@@ -726,6 +738,8 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         busObj.position.set(cellX(v.line), 0, cellZ(c));
         busObj.rotation.y = v.dir > 0 ? 0 : Math.PI;
       }
+      // taget: teksten drejes mod verden, så den læses fra venstre mod højre (vandret bane) eller oppefra og ned
+      busObj.userData.roofPivot.rotation.y = (horiz ? 0 : -Math.PI / 2) - busObj.rotation.y;
       busObj.position.y = Math.sin(time * 30) * 0.008; // lille motorryst
     }
 
