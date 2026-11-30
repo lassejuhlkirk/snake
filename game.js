@@ -683,7 +683,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     }
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
     // spillernes navne: de første syv i rækkefølge, resten hedder Insaf
-    const NAMES = ['Agnethe', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba', 'Ida'];
+    const NAMES = ['Agnethe', 'Ida', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba'];   // Ida løber lige efter Agnethe
     let roster = NAMES.slice();              // ændres ved udskiftninger
     let bench = [];                          // spillere, der er skiftet ud
     const nameFor = i => roster[i] || 'Insaf';
