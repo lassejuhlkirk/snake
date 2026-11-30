@@ -1232,6 +1232,18 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     }
     /* ---------- spillernavn og topliste ---------- */
     // Topliste i databasen (kun når siden kører som artifact med db-adgang); ellers gemmes en lokal topliste i browseren.
+    // Supabase (offentlig topliste på tværs af alle spillere). Indsæt projektets anon/publishable-nøgle her.
+    const SB_URL = 'https://awspixjiincjwgidqswg.supabase.co';
+    const SB_KEY = 'sb_publishable_TcWoUDBXU1toZBrOeJhDMg_f5B05pO7';                       // <- anon / publishable key (IKKE service_role / sbp_)
+    const sbOn = !!SB_KEY;
+    const sbHead = { apikey: SB_KEY, 'Content-Type': 'application/json' };
+    if (SB_KEY.indexOf('eyJ') === 0) sbHead.Authorization = 'Bearer ' + SB_KEY;   // kun ældre JWT-nøgler
+    function sbLoad() {
+      fetch(SB_URL + '/rest/v1/scores?select=name,score&order=score.desc&limit=10', { headers: sbHead })
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+        .then(rows => { board = rows.filter(r => r && r.name).map(r => ({ name: String(r.name), score: Number(r.score) || 0 })); renderBoard(); })
+        .catch(() => { renderBoard('Kunne ikke hente topliste'); });
+    }
     let board = [], dbCol = null, playerName = '';
     try { playerName = localStorage.getItem('fs_name') || ''; } catch (e) { /* ignorer */ }
     const nameInput = $('playerName');
@@ -1247,7 +1259,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       const el = $('board10'); if (!el) return;
       el.textContent = '';
       const h = document.createElement('div'); h.className = 'bh';
-      h.textContent = dbCol ? '🏆 Topliste' : '🏆 Din topliste';
+      h.textContent = (dbCol || sbOn) ? '🏆 Topliste' : '🏆 Din topliste';
       el.appendChild(h);
       if (!board.length) { const d = document.createElement('div'); d.className = 'br'; d.textContent = note || 'Ingen scores endnu – bliv den første!'; el.appendChild(d); return; }
       board.slice(0, 10).forEach((r, i) => {
@@ -1264,7 +1276,10 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     function submitScore(score) {
       const name = (playerName || '').trim() || 'Anonym';
       if (score <= 0) return;
-      if (dbCol) {
+      if (sbOn) {
+        fetch(SB_URL + '/rest/v1/rpc/submit_score', { method: 'POST', headers: sbHead, body: JSON.stringify({ p_name: name, p_score: score }) })
+          .then(() => sbLoad()).catch(() => {});
+      } else if (dbCol) {
         const id = name.toLowerCase().replace(/[^a-z0-9æøå]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'anonym';
         const ref = dbCol.doc(id);
         ref.get().then(snap => {
@@ -1279,9 +1294,9 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         renderBoard();
       }
     }
-    loadLocalBoard();
+    if (sbOn) { renderBoard('Henter topliste…'); sbLoad(); } else loadLocalBoard();
     try {
-      if (window.claude && window.claude.use) {
+      if (!sbOn && window.claude && window.claude.use) {
         window.claude.use('db').then(db => {
           if (!db) return;
           dbCol = db.collection('scores');
