@@ -10,32 +10,51 @@ const GRID = 20;
 
 /* ------------------------------ Del 1: logik ------------------------------ */
 class SnakeLogic {
-  constructor(n, rng) {
-    this.n = n || GRID;
+  // w = baneens bredde (x), h = længde (z); h er som standard lig w.
+  constructor(w, rng, h) {
+    this.w = w || GRID;
+    this.h = h || this.w;
     this.rng = rng || Math.random;
     this.reset();
   }
+  setSize(w, h) {
+    this.w = w; this.h = h || w;
+    this.reset();
+  }
   reset() {
-    const c = Math.floor(this.n / 2);
-    this.snake = [{ x: c - 2, z: c }, { x: c - 3, z: c }, { x: c - 4, z: c }]; // [0] = hoved
+    const cx = Math.floor(this.w / 2), cz = Math.floor(this.h / 2);
+    this.snake = [{ x: cx - 2, z: cz }, { x: cx - 3, z: cz }, { x: cx - 4, z: cz }]; // [0] = hoved
     this.dir = { x: 1, z: 0 };
     this.queue = [];
     this.balls = 0;
     this.score = 0;
     this.alive = true;
     this.won = false;
+    this.bus = null;                       // bus #19: { axis, line, dir, p, prevP, warn }
+    this.busSteals = 0;
+    this.busCountdown = this.nextBusDelay(true);
     this.ball = this.spawnBall();
   }
+  // Antal skridt, til næste bus dukker op (første gang lidt tidligere).
+  nextBusDelay(first) {
+    return first ? Math.floor(22 + this.rng() * 20) : Math.floor(50 + this.rng() * 50);
+  }
   spawnBall() {
-    const occ = new Set(this.snake.map(s => s.z * this.n + s.x));
-    const free = [];
-    for (let z = 0; z < this.n; z++) {
-      for (let x = 0; x < this.n; x++) {
-        if (!occ.has(z * this.n + x)) free.push({ x, z });
+    const occ = new Set(this.snake.map(s => s.z * this.w + s.x));
+    const b = this.bus;
+    const inLane = (x, z) => !!b && (b.axis === 'x' ? z === b.line : x === b.line);
+    const free = [], freeOffLane = [];
+    for (let z = 0; z < this.h; z++) {
+      for (let x = 0; x < this.w; x++) {
+        if (occ.has(z * this.w + x)) continue;
+        free.push({ x, z });
+        if (!inLane(x, z)) freeOffLane.push({ x, z });
       }
     }
-    if (!free.length) return null;
-    return free[Math.floor(this.rng() * free.length)];
+    // En ny bold lægges aldrig i busbanen, så bussen ikke straks tager den igen.
+    const pool = freeOffLane.length ? freeOffLane : free;
+    if (!pool.length) return null;
+    return pool[Math.floor(this.rng() * pool.length)];
   }
   // Lægger en retningsændring i kø (maks. 3). Afviser 180°-vendinger og dubletter.
   turn(d) {
@@ -47,12 +66,70 @@ class SnakeLogic {
     return true;
   }
   // Ét skridt. Returnerer { type: 'move' | 'eat' | 'crash' | 'win' | 'dead', ... }
+  // Spilleren flytter sig først, derefter bussen – så spilleren vinder, hvis I når bolden samtidig.
+  // Ekstra felter: bus: 'spawn' | 'warn' | 'steal' | 'leave', busView: {...}, stolen: {x,z}, stolenAt: 1|2
   step() {
+    const res = this.stepSnake();
+    if (res.type === 'move' || res.type === 'eat') this.busTick(res);
+    return res;
+  }
+  busTick(res) {
+    if (!this.bus) {
+      if (--this.busCountdown <= 0 && this.ball) {
+        const axis = this.rng() < 0.5 ? 'x' : 'z';
+        const dir = this.rng() < 0.5 ? 1 : -1;
+        const line = axis === 'x' ? this.ball.z : this.ball.x;
+        const p0 = dir > 0 ? -1 : (axis === 'x' ? this.w : this.h);
+        this.bus = { axis, line, dir, p: p0, prevP: p0, warn: 4 };
+        res.bus = 'spawn';
+        res.busView = { axis, line, dir, from: p0, to: p0, warn: true, gone: false };
+      }
+      return;
+    }
+    const b = this.bus;
+    b.prevP = b.p;
+    if (b.warn > 0) {
+      b.warn--;
+      res.bus = 'warn';
+      res.busView = { axis: b.axis, line: b.line, dir: b.dir, from: b.p, to: b.p, warn: true, gone: false };
+      return;
+    }
+    // Bussen kører to felter pr. skridt og er to felter lang (hoved p, hale p - dir).
+    for (let s = 1; s <= 2; s++) {
+      b.p += b.dir;
+      if (this.ball && this.busCovers(b)) {
+        const old = this.ball;
+        const nb = this.spawnBall();
+        if (nb) {
+          this.ball = nb;
+          this.busSteals++;
+          res.stolen = old;
+          res.stolenAt = s;
+          res.bus = 'steal';
+        }
+      }
+    }
+    const len = b.axis === 'x' ? this.w : this.h;
+    const gone = b.dir > 0 ? b.p >= len + 1 : b.p <= -2;
+    res.busView = { axis: b.axis, line: b.line, dir: b.dir, from: b.prevP, to: b.p, warn: false, gone };
+    if (gone) {
+      this.bus = null;
+      this.busCountdown = this.nextBusDelay(false);
+      if (!res.bus) res.bus = 'leave';
+    }
+  }
+  busCovers(b) {
+    const ball = this.ball;
+    const along = b.axis === 'x' ? ball.x : ball.z;
+    const across = b.axis === 'x' ? ball.z : ball.x;
+    return across === b.line && (along === b.p || along === b.p - b.dir);
+  }
+  stepSnake() {
     if (!this.alive) return { type: 'dead' };
     if (this.queue.length) this.dir = this.queue.shift();
     const h = this.snake[0];
     const nx = h.x + this.dir.x, nz = h.z + this.dir.z;
-    if (nx < 0 || nx >= this.n || nz < 0 || nz >= this.n) {
+    if (nx < 0 || nx >= this.w || nz < 0 || nz >= this.h) {
       this.alive = false;
       return { type: 'crash', reason: 'wall' };
     }
@@ -89,13 +166,31 @@ if (typeof module !== 'undefined' && module.exports) module.exports = { SnakeLog
 /* ---------------------------- Del 2: visning ------------------------------ */
 if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
   (function startGame() {
-    const N = GRID;
-    const logic = new SnakeLogic(N);
     const $ = id => document.getElementById(id);
+    const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const HUD_PX = 64;                      // plads til point øverst
+    const PAD_PX = isTouch ? 120 : 0;       // pileknapperne dækker lidt af banens nederste del
+
+    // Banens størrelse: kvadratisk på computer/tablet, men høj og smal på en telefon i højformat.
+    function computeDims() {
+      const w = window.innerWidth, h = window.innerHeight;
+      if (h > w * 1.15 && w < 600) {
+        const W = 13;
+        const cellPx = w / (W + 1.6);
+        const free = h - HUD_PX - PAD_PX;
+        const H = Math.max(14, Math.min(26, Math.floor(free / cellPx * 0.93) - 1));
+        return { w: W, h: H };
+      }
+      return { w: GRID, h: GRID };
+    }
+    let GW = GRID, GH = GRID;
+    { const d0 = computeDims(); GW = d0.w; GH = d0.h; }
+    const logic = new SnakeLogic(GW, Math.random, GH);
 
     /* ---------- hjælpefunktioner ---------- */
-    const cellX = x => x - N / 2 + 0.5;
-    const cellZ = z => z - N / 2 + 0.5;
+    const cellX = x => x - GW / 2 + 0.5;
+    const cellZ = z => z - GH / 2 + 0.5;
     const lerp = (a, b, t) => a + (b - a) * t;
     const clamp01 = v => Math.max(0, Math.min(1, v));
     function lerpAngle(a, b, t) {
@@ -131,18 +226,39 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
 
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
     const camBase = new THREE.Vector3();
-    function resize() {
+    const tmpV = new THREE.Vector3();
+    // Finder den mindste afstand, hvor hele banen er i billedet, og skubber banen op/ned,
+    // så den ligger midt imellem pointlinjen foroven og pileknapperne forneden.
+    function fitCamera() {
       const w = window.innerWidth, h = window.innerHeight;
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
-      const k = Math.max(1, 1.15 / camera.aspect);
-      camBase.set(0, 24 * k, 15.5 * k);
-      camera.position.copy(camBase);
-      camera.lookAt(0, 0, 0.4);
+      if (camera.clearViewOffset) camera.clearViewOffset();
+      const portrait = h > w * 1.15;
+      const tilt = portrait ? 0.38 : 0.57;                 // vinkel fra lodret (radianer)
+      const padPx = portrait ? PAD_PX : 0;
+      const hy = Math.max(0.4, 1 - (HUD_PX + padPx) / h);  // halv højde af det frie felt (NDC)
+      const hx = 0.96;
+      const ex = GW / 2 + 0.7, ez = GH / 2 + 0.7;
+      const pts = [[-ex, 0, -ez], [ex, 0, -ez], [-ex, 0, ez], [ex, 0, ez], [-ex, 0.7, -ez], [ex, 0.7, -ez]];
+      let d = 12;
+      for (; d < 140; d += 0.5) {
+        camera.position.set(0, d * Math.cos(tilt), d * Math.sin(tilt));
+        camera.lookAt(0, 0, 0);
+        camera.updateProjectionMatrix();
+        camera.updateMatrixWorld(true);
+        let ok = true;
+        for (const q of pts) {
+          tmpV.set(q[0], q[1], q[2]).project(camera);
+          if (Math.abs(tmpV.x) > hx || Math.abs(tmpV.y) > hy) { ok = false; break; }
+        }
+        if (ok) break;
+      }
+      camBase.copy(camera.position);
+      const cy = (padPx - HUD_PX) / h;   // midten af det frie felt (NDC, positiv = op)
+      if (camera.setViewOffset) camera.setViewOffset(w, h, 0, cy * h / 2, w, h);
       camera.updateProjectionMatrix();
     }
-    window.addEventListener('resize', resize);
-    resize();
 
     scene.add(new THREE.HemisphereLight(0xcfe3ff, 0x2f5a2f, 0.75));
     const sun = new THREE.DirectionalLight(0xffffff, 1.15);
@@ -154,41 +270,38 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     sun.shadow.bias = -0.0005;
     scene.add(sun);
 
-    /* ---------- bane ---------- */
-    function pitchTexture() {
-      const S = 1024, c = document.createElement('canvas');
-      c.width = c.height = S;
+    /* ---------- bane (bygges om, når banens størrelse ændres) ---------- */
+    function pitchTexture(W, H) {
+      const P = 1024 / Math.max(W, H);                 // pixels pr. felt
+      const cw = Math.round(W * P), ch = Math.round(H * P);
+      const c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
       const g = c.getContext('2d');
-      const cell = S / N;
-      for (let i = 0; i < N; i++) {
+      for (let i = 0; i < W; i++) {
         g.fillStyle = i % 2 ? '#3d9a3c' : '#47ab45';
-        g.fillRect(i * cell, 0, cell + 1, S);
+        g.fillRect(i * P, 0, P + 1, ch);
       }
       g.strokeStyle = 'rgba(255,255,255,.92)';
       g.lineWidth = 6;
       const m = 6;
-      g.strokeRect(m, m, S - 2 * m, S - 2 * m);
-      g.beginPath(); g.moveTo(m, S / 2); g.lineTo(S - m, S / 2); g.stroke();
-      g.beginPath(); g.arc(S / 2, S / 2, S * 0.12, 0, Math.PI * 2); g.stroke();
+      g.strokeRect(m, m, cw - 2 * m, ch - 2 * m);
+      g.beginPath(); g.moveTo(m, ch / 2); g.lineTo(cw - m, ch / 2); g.stroke();
+      g.beginPath(); g.arc(cw / 2, ch / 2, Math.min(P * 2.4, cw * 0.2), 0, Math.PI * 2); g.stroke();
       g.fillStyle = '#fff';
-      g.beginPath(); g.arc(S / 2, S / 2, 8, 0, Math.PI * 2); g.fill();
-      // straffesparksfelter
-      const bw = S * 0.5, bh = S * 0.15, gw = S * 0.26, gh = S * 0.055;
-      g.strokeRect((S - bw) / 2, m, bw, bh);
-      g.strokeRect((S - bw) / 2, S - m - bh, bw, bh);
-      g.strokeRect((S - gw) / 2, m, gw, gh);
-      g.strokeRect((S - gw) / 2, S - m - gh, gw, gh);
-      g.beginPath(); g.arc(S / 2, m + bh, S * 0.07, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
-      g.beginPath(); g.arc(S / 2, S - m - bh, S * 0.07, 1.2 * Math.PI, 1.8 * Math.PI); g.stroke();
+      g.beginPath(); g.arc(cw / 2, ch / 2, 8, 0, Math.PI * 2); g.fill();
+      // straffesparksfelter og målfelter
+      const bw = cw * 0.5, bh = P * 3, gw = cw * 0.26, gh = P * 1.1;
+      g.strokeRect((cw - bw) / 2, m, bw, bh);
+      g.strokeRect((cw - bw) / 2, ch - m - bh, bw, bh);
+      g.strokeRect((cw - gw) / 2, m, gw, gh);
+      g.strokeRect((cw - gw) / 2, ch - m - gh, gw, gh);
+      g.beginPath(); g.arc(cw / 2, m + bh, P * 1.4, 0.2 * Math.PI, 0.8 * Math.PI); g.stroke();
+      g.beginPath(); g.arc(cw / 2, ch - m - bh, P * 1.4, 1.2 * Math.PI, 1.8 * Math.PI); g.stroke();
       const t = new THREE.CanvasTexture(c);
       setSRGB(t);
       t.anisotropy = renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1;
       return t;
     }
-    const pitch = new THREE.Mesh(new THREE.PlaneGeometry(N, N), new THREE.MeshStandardMaterial({ map: pitchTexture(), roughness: 1 }));
-    pitch.rotation.x = -Math.PI / 2;
-    pitch.receiveShadow = true;
-    scene.add(pitch);
 
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: 0x1c4a24, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
@@ -217,106 +330,133 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       return t;
     }
     const adTex = adTexture();
-    function board(w, d, x, z, repeat) {
-      const t = adTex.clone();
-      t.needsUpdate = true;
-      t.repeat.set(repeat, 1);
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.55, d), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
-      m.position.set(x, 0.275, z);
-      m.castShadow = true; m.receiveShadow = true;
-      scene.add(m);
-    }
-    const E = N / 2 + 0.2;
-    board(0.3, N + 0.7, -E, 0, 5);
-    board(0.3, N + 0.7, E, 0, 5);
-    const segW = (N + 0.7 - 5) / 2;
-    [-1, 1].forEach(s => {
-      const cx = s * (2.5 + segW / 2);
-      board(segW, 0.3, cx, -E, 2);
-      board(segW, 0.3, cx, E, 2);
-    });
-
-    // mål
-    function goal(z, dirSign) {
-      const g = new THREE.Group();
-      const post = mat(0xffffff, { roughness: 0.4 });
-      const w = 5, h = 1.5, d = 1.4;
-      [-w / 2, w / 2].forEach(x => {
-        const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, h, 10), post);
-        p.position.set(x, h / 2, 0); g.add(p);
-        const back = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, h, 8), post);
-        back.position.set(x, h / 2, dirSign * d); g.add(back);
-      });
-      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w, 10), post);
-      bar.rotation.z = Math.PI / 2; bar.position.set(0, h, 0); g.add(bar);
-      const net = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.28 }));
-      net.position.set(0, h / 2, dirSign * d / 2); g.add(net);
-      g.position.z = z;
-      scene.add(g);
-      shadowAll(g, true, false);
-      net.castShadow = false;
-    }
-    goal(-(E + 0.6), -1);
-    goal(E + 0.6, 1);
-
-    // tribuner med publikum (instanced)
     const crowdGeo = new THREE.SphereGeometry(0.21, 8, 6);
     const crowdBodyGeo = new THREE.BoxGeometry(0.34, 0.32, 0.24);
-    function stand(px, pz, rotY, length) {
-      const grp = new THREE.Group();
-      grp.position.set(px, 0, pz);
-      grp.rotation.y = rotY;
-      const tiers = 4;
-      const per = Math.floor(length / 0.5);
-      const heads = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), tiers * per);
-      const bodies = new THREE.InstancedMesh(crowdBodyGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), tiers * per);
-      const d = new THREE.Object3D();
-      const col = new THREE.Color();
-      const skins = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
-      let idx = 0;
-      for (let t = 0; t < tiers; t++) {
-        const h = (t + 1) * 0.65;
-        const step = new THREE.Mesh(new THREE.BoxGeometry(length, h, 1.1), mat(0x5b6270));
-        step.position.set(0, h / 2, -(t * 1.1 + 0.55));
-        step.receiveShadow = true;
-        grp.add(step);
-        for (let i = 0; i < per; i++) {
-          const u = (i - per / 2 + 0.5) * 0.5 + (Math.random() - 0.5) * 0.08;
-          const z = -(t * 1.1 + 0.55) + (Math.random() - 0.5) * 0.3;
-          d.position.set(u, h + 0.16, z);
-          d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); d.updateMatrix();
-          bodies.setMatrixAt(idx, d.matrix);
-          col.setHSL(Math.random(), 0.65, 0.5);
-          bodies.setColorAt(idx, col);
-          d.position.y = h + 0.5;
-          d.updateMatrix();
-          heads.setMatrixAt(idx, d.matrix);
-          col.setHex(skins[Math.floor(Math.random() * skins.length)]);
-          heads.setColorAt(idx, col);
-          idx++;
-        }
-      }
-      heads.instanceMatrix.needsUpdate = true; bodies.instanceMatrix.needsUpdate = true;
-      if (heads.instanceColor) heads.instanceColor.needsUpdate = true;
-      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
-      grp.add(heads); grp.add(bodies);
-      scene.add(grp);
-    }
-    stand(0, -(E + 2.4), 0, N + 10);
-    stand(E + 1.4, 0, -Math.PI / 2, N + 4);
-    stand(-(E + 1.4), 0, Math.PI / 2, N + 4);
+    let field = null;
 
-    // lysmaster og stjerner (kulisse)
-    [[-1, -1], [1, -1]].forEach(([sx, sz]) => {
-      const g = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 11, 8), mat(0x888d96));
-      pole.position.y = 5.5; g.add(pole);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, 0.4), new THREE.MeshBasicMaterial({ color: 0xfff6d6 }));
-      head.position.y = 11.4; head.rotation.x = 0.4; g.add(head);
-      g.position.set(sx * 17, 0, sz * 15);
-      scene.add(g);
-    });
+    function buildField() {
+      if (field) {
+        scene.remove(field);
+        field.traverse(o => {
+          if (o.geometry && o.geometry !== crowdGeo && o.geometry !== crowdBodyGeo) o.geometry.dispose();
+          if (o.material && o.material.map && o.material.map !== adTex) o.material.map.dispose();
+        });
+      }
+      field = new THREE.Group();
+      scene.add(field);
+      const W = GW, H = GH;
+
+      const pitch = new THREE.Mesh(new THREE.PlaneGeometry(W, H), new THREE.MeshStandardMaterial({ map: pitchTexture(W, H), roughness: 1 }));
+      pitch.rotation.x = -Math.PI / 2;
+      pitch.receiveShadow = true;
+      field.add(pitch);
+
+      const Ex = W / 2 + 0.2, Ez = H / 2 + 0.2;
+      const board = (w, d, x, z, repeat) => {
+        const t = adTex.clone();
+        t.needsUpdate = true;
+        t.repeat.set(repeat, 1);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, 0.55, d), new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 }));
+        m.position.set(x, 0.275, z);
+        m.castShadow = true; m.receiveShadow = true;
+        field.add(m);
+      };
+      board(0.3, H + 0.7, -Ex, 0, Math.max(2, Math.round(H / 4)));
+      board(0.3, H + 0.7, Ex, 0, Math.max(2, Math.round(H / 4)));
+      const segW = (W + 0.7 - 5) / 2;
+      [-1, 1].forEach(s => {
+        const cx = s * (2.5 + segW / 2);
+        board(segW, 0.3, cx, -Ez, 2);
+        board(segW, 0.3, cx, Ez, 2);
+      });
+
+      // mål
+      const goal = (z, dirSign) => {
+        const g = new THREE.Group();
+        const post = mat(0xffffff, { roughness: 0.4 });
+        const w = 5, h = 1.5, d = 1.4;
+        [-w / 2, w / 2].forEach(x => {
+          const p = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, h, 10), post);
+          p.position.set(x, h / 2, 0); g.add(p);
+          const back = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, h, 8), post);
+          back.position.set(x, h / 2, dirSign * d); g.add(back);
+        });
+        const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, w, 10), post);
+        bar.rotation.z = Math.PI / 2; bar.position.set(0, h, 0); g.add(bar);
+        const net = new THREE.Mesh(new THREE.BoxGeometry(w, h, d),
+          new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true, transparent: true, opacity: 0.28 }));
+        net.position.set(0, h / 2, dirSign * d / 2); g.add(net);
+        g.position.z = z;
+        field.add(g);
+        shadowAll(g, true, false);
+        net.castShadow = false;
+      };
+      goal(-(Ez + 0.6), -1);
+      goal(Ez + 0.6, 1);
+
+      // tribuner med publikum (instanced)
+      const stand = (px, pz, rotY, length) => {
+        const grp = new THREE.Group();
+        grp.position.set(px, 0, pz);
+        grp.rotation.y = rotY;
+        const tiers = 4;
+        const per = Math.floor(length / 0.5);
+        const heads = new THREE.InstancedMesh(crowdGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), tiers * per);
+        const bodies = new THREE.InstancedMesh(crowdBodyGeo, new THREE.MeshStandardMaterial({ roughness: 0.8 }), tiers * per);
+        const d = new THREE.Object3D();
+        const col = new THREE.Color();
+        const skins = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
+        let idx = 0;
+        for (let t = 0; t < tiers; t++) {
+          const h = (t + 1) * 0.65;
+          const step = new THREE.Mesh(new THREE.BoxGeometry(length, h, 1.1), mat(0x5b6270));
+          step.position.set(0, h / 2, -(t * 1.1 + 0.55));
+          step.receiveShadow = true;
+          grp.add(step);
+          for (let i = 0; i < per; i++) {
+            const u = (i - per / 2 + 0.5) * 0.5 + (Math.random() - 0.5) * 0.08;
+            const z = -(t * 1.1 + 0.55) + (Math.random() - 0.5) * 0.3;
+            d.position.set(u, h + 0.16, z);
+            d.rotation.set(0, 0, 0); d.scale.set(1, 1, 1); d.updateMatrix();
+            bodies.setMatrixAt(idx, d.matrix);
+            col.setHSL(Math.random(), 0.65, 0.5);
+            bodies.setColorAt(idx, col);
+            d.position.y = h + 0.5;
+            d.updateMatrix();
+            heads.setMatrixAt(idx, d.matrix);
+            col.setHex(skins[Math.floor(Math.random() * skins.length)]);
+            heads.setColorAt(idx, col);
+            idx++;
+          }
+        }
+        heads.instanceMatrix.needsUpdate = true; bodies.instanceMatrix.needsUpdate = true;
+        if (heads.instanceColor) heads.instanceColor.needsUpdate = true;
+        if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+        grp.add(heads); grp.add(bodies);
+        field.add(grp);
+      };
+      stand(0, -(Ez + 2.4), 0, W + 10);
+      stand(Ex + 1.4, 0, -Math.PI / 2, H + 4);
+      stand(-(Ex + 1.4), 0, Math.PI / 2, H + 4);
+
+      // lysmaster (kulisse)
+      [-1, 1].forEach(sx => {
+        const g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.2, 11, 8), mat(0x888d96));
+        pole.position.y = 5.5; g.add(pole);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.3, 0.4), new THREE.MeshBasicMaterial({ color: 0xfff6d6 }));
+        head.position.y = 11.4; head.rotation.x = 0.4; g.add(head);
+        g.position.set(sx * (W / 2 + 7), 0, -(H / 2 + 5));
+        field.add(g);
+      });
+
+      // bussens klippeplaner og advarselsbane følger banens størrelse
+      busClip[0].constant = W / 2 + 0.1; busClip[1].constant = W / 2 + 0.1;
+      busClip[2].constant = H / 2 + 0.1; busClip[3].constant = H / 2 + 0.1;
+      laneH.geometry.dispose(); laneH.geometry = new THREE.PlaneGeometry(W, 1);
+      laneV.geometry.dispose(); laneV.geometry = new THREE.PlaneGeometry(1, H);
+    }
+
     (function stars() {
       const n = 350, pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
@@ -482,6 +622,113 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     let ballCell = { x: logic.ball.x, z: logic.ball.z };
     ballObj.position.set(cellX(ballCell.x), 0.3, cellZ(ballCell.z));
 
+    /* ---------- bus #19 ---------- */
+    renderer.localClippingEnabled = true;
+    // bussen klippes ved banekanten, så den kører ud fra banden (afstandene sættes i buildField)
+    const busClip = [
+      new THREE.Plane(new THREE.Vector3(1, 0, 0), 10), new THREE.Plane(new THREE.Vector3(-1, 0, 0), 10),
+      new THREE.Plane(new THREE.Vector3(0, 0, 1), 10), new THREE.Plane(new THREE.Vector3(0, 0, -1), 10)
+    ];
+    function busTexture(text, fg, bg, w, h, font) {
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      g.fillStyle = fg;
+      g.font = font;
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, w / 2, h / 2 + 3);
+      const t = new THREE.CanvasTexture(c);
+      setSRGB(t);
+      return t;
+    }
+    function makeBus() {
+      const g = new THREE.Group();
+      const W = 0.86, L = 1.9;
+      const std = (color, o) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.55, clippingPlanes: busClip, clipShadows: true }, o || {}));
+      const basic = (o) => new THREE.MeshBasicMaterial(Object.assign({ clippingPlanes: busClip }, o));
+      const add = (geo, m, x, y, z) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); g.add(me); return me; };
+      const yellow = std(0xffc800), dark = std(0x1b2a41, { roughness: 0.2 }), grey = std(0x2a2d33);
+
+      add(new THREE.BoxGeometry(W, 0.38, L), yellow, 0, 0.39, 0);                    // underkrop
+      add(new THREE.BoxGeometry(W - 0.02, 0.36, L - 0.04), yellow, 0, 0.76, 0);      // overkrop
+      add(new THREE.BoxGeometry(W + 0.004, 0.05, L + 0.004), std(0x2a2d33), 0, 0.27, 0); // sokkel
+      add(new THREE.BoxGeometry(W, 0.04, L), std(0xf2f2f2), 0, 0.96, 0);             // tag
+      // vinduer langs siderne
+      [-1, 1].forEach(s => {
+        for (let i = 0; i < 4; i++) {
+          add(new THREE.BoxGeometry(0.02, 0.2, 0.36), dark, s * (W / 2 - 0.005), 0.8, -0.66 + i * 0.44);
+        }
+      });
+      // forrude og bagrude
+      add(new THREE.BoxGeometry(W - 0.14, 0.24, 0.02), dark, 0, 0.78, L / 2 - 0.015);
+      add(new THREE.BoxGeometry(W - 0.14, 0.2, 0.02), dark, 0, 0.78, -L / 2 + 0.015);
+      // rutenummer foran og bagpå (orange LED på sort)
+      const signTex = busTexture('19', '#ff9b1a', '#080808', 128, 48, 'bold 40px monospace');
+      const signF = add(new THREE.PlaneGeometry(0.3, 0.11), basic({ map: signTex }), 0, 0.91, L / 2 + 0.002);
+      const signB = add(new THREE.PlaneGeometry(0.3, 0.11), basic({ map: signTex }), 0, 0.91, -L / 2 - 0.002);
+      signB.rotation.y = Math.PI;
+      // stort 19-skilt på begge sider
+      const sideTex = busTexture('19', '#111111', '#ffc800', 128, 96, 'bold 78px sans-serif');
+      [-1, 1].forEach(s => {
+        const p = add(new THREE.PlaneGeometry(0.34, 0.25), basic({ map: sideTex }), s * (W / 2 + 0.003), 0.45, 0.52);
+        p.rotation.y = s * Math.PI / 2;
+      });
+      // hjul
+      [-1, 1].forEach(sx => [-0.6, 0.6].forEach(zz => {
+        const w = add(new THREE.CylinderGeometry(0.17, 0.17, 0.12, 14), std(0x151515), sx * (W / 2 - 0.02), 0.17, zz);
+        w.rotation.z = Math.PI / 2;
+        const hub = add(new THREE.CylinderGeometry(0.08, 0.08, 0.13, 10), std(0xaaaaaa), sx * (W / 2 - 0.02), 0.17, zz);
+        hub.rotation.z = Math.PI / 2;
+      }));
+      // lygter og kofanger
+      [-1, 1].forEach(s => {
+        add(new THREE.BoxGeometry(0.14, 0.07, 0.03), basic({ color: 0xfff4c2 }), s * 0.27, 0.34, L / 2 + 0.005);
+        add(new THREE.BoxGeometry(0.12, 0.06, 0.03), basic({ color: 0xff2020 }), s * 0.3, 0.34, -L / 2 - 0.005);
+      });
+      add(new THREE.BoxGeometry(W + 0.02, 0.06, 0.06), grey, 0, 0.24, L / 2 + 0.02);
+      add(new THREE.BoxGeometry(W + 0.02, 0.06, 0.06), grey, 0, 0.24, -L / 2 - 0.02);
+      g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+      g.scale.setScalar(1.05);
+      g.visible = false;
+      return g;
+    }
+    const busObj = makeBus();
+    scene.add(busObj);
+    // advarselsbane (gul stribe i den række/kolonne, bussen kører ad)
+    const laneMat = new THREE.MeshBasicMaterial({ color: 0xffd60a, transparent: true, opacity: 0.0, depthWrite: false });
+    const laneH = new THREE.Mesh(new THREE.PlaneGeometry(GW, 1), laneMat);
+    const laneV = new THREE.Mesh(new THREE.PlaneGeometry(1, GH), laneMat);
+    [laneH, laneV].forEach(m => { m.rotation.x = -Math.PI / 2; m.position.y = 0.03; m.visible = false; scene.add(m); });
+    buildField();
+    fitCamera();
+    let busView = null; // { axis, line, dir, from, to, warn, gone }
+    function updateBus(alpha, time) {
+      if (!busView) { busObj.visible = false; laneH.visible = laneV.visible = false; return; }
+      const v = busView;
+      const horiz = v.axis === 'x';
+      laneH.visible = horiz; laneV.visible = !horiz;
+      const lane = horiz ? laneH : laneV;
+      if (horiz) lane.position.set(0, 0.03, cellZ(v.line)); else lane.position.set(cellX(v.line), 0.03, 0);
+      if (v.warn) {
+        laneMat.opacity = 0.18 + 0.2 * (0.5 + 0.5 * Math.sin(time * 14));
+        busObj.visible = false;
+        return;
+      }
+      laneMat.opacity = 0.14;
+      busObj.visible = true;
+      const head = lerp(v.from, v.to, alpha);
+      const c = head - v.dir * 0.5;
+      if (horiz) {
+        busObj.position.set(cellX(c), 0, cellZ(v.line));
+        busObj.rotation.y = v.dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      } else {
+        busObj.position.set(cellX(v.line), 0, cellZ(c));
+        busObj.rotation.y = v.dir > 0 ? 0 : Math.PI;
+      }
+      busObj.position.y = Math.sin(time * 30) * 0.008; // lille motorryst
+    }
+
     /* ---------- konfetti ---------- */
     const confetti = [];
     const confGeo = new THREE.BoxGeometry(0.1, 0.02, 0.07);
@@ -529,8 +776,18 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       eat() { tone(520, 0.09, 'square', 0.06); tone(780, 0.14, 'square', 0.06, null, 0.08); },
       crash() { tone(220, 0.5, 'sawtooth', 0.09, 50); },
       start() { tone(440, 0.08, 'square', 0.05); tone(660, 0.12, 'square', 0.05, null, 0.09); },
-      win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'square', 0.06, null, i * 0.14)); }
+      win() { [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.18, 'square', 0.06, null, i * 0.14)); },
+      honk() { tone(233, 0.22, 'sawtooth', 0.07); tone(294, 0.22, 'sawtooth', 0.05); tone(233, 0.22, 'sawtooth', 0.07, null, 0.3); tone(294, 0.22, 'sawtooth', 0.05, null, 0.3); },
+      steal() { tone(400, 0.28, 'square', 0.06, 120); }
     };
+    let toastTimer = null;
+    function toast(text, ms) {
+      const el = $('toast');
+      el.textContent = text;
+      el.classList.add('on');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('on'), ms || 2200);
+    }
     function renderMute() { $('mute').textContent = muted ? '🔇 lyd fra (M)' : '🔊 lyd til (M)'; }
     $('mute').addEventListener('click', e => { e.stopPropagation(); toggleMute(); });
     function toggleMute() {
@@ -567,7 +824,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     let acc = 0;
     let stepMs = logic.stepMs();
     let shake = 0;
-    let swapTimer = -1, swapBall = null, swapEaten = null;
+    let swapTimer = -1, swapBall = null, swapEaten = null, swapByBus = false;
     let best = 0;
     try { best = parseInt(localStorage.getItem('fs_best') || '0', 10) || 0; } catch (e) { best = 0; }
 
@@ -585,10 +842,34 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       $('go').textContent = btn;
     }
 
+    // Tilpasser banens størrelse til skærmen. Returnerer true, hvis størrelsen ændrede sig.
+    function syncDims() {
+      const d = computeDims();
+      if (d.w === GW && d.h === GH) return false;
+      GW = d.w; GH = d.h;
+      logic.setSize(GW, GH);
+      buildField();
+      fitCamera();
+      return true;
+    }
+    function onResize() {
+      if (state === 'menu' && syncDims()) {
+        ballCell = { x: logic.ball.x, z: logic.ball.z };
+        ballObj.position.set(cellX(ballCell.x), 0.3, cellZ(ballCell.z));
+        buildGirls();
+        hud();
+      }
+      fitCamera();
+    }
+    window.addEventListener('resize', onResize);
+
     function startRound() {
       ensureAudio();
+      syncDims();
       logic.reset();
-      acc = 0; shake = 0; swapTimer = -1;
+      acc = 0; shake = 0; swapTimer = -1; swapByBus = false;
+      busView = null;
+      $('toast').classList.remove('on');
       stepMs = logic.stepMs();
       ballCell = { x: logic.ball.x, z: logic.ball.z };
       ballObj.position.set(cellX(ballCell.x), 0.3, cellZ(ballCell.z));
@@ -655,20 +936,37 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         girls[girls.length - 1].userData.targetAng = girls[girls.length - 2].userData.targetAng;
         girls[girls.length - 1].userData.ang = girls[girls.length - 2].userData.ang;
       }
+      // bus #19
+      busView = res.busView || null;
+      if (res.bus === 'spawn') {
+        const v = res.busView;
+        const from = v.axis === 'x' ? (v.dir > 0 ? 'venstre' : 'højre') : (v.dir > 0 ? 'oven' : 'neden');
+        toast('🚌 Bus #19 på vej fra ' + from + '!', 2600);
+        sfx.honk();
+      }
       if (res.type === 'eat' || res.type === 'win') {
         // bolden forsvinder, når hovedet er næsten fremme
         swapTimer = stepMs * 0.65 / 1000;
         swapEaten = res.eaten;
         swapBall = logic.ball;
+        swapByBus = false;
         stepMs = logic.stepMs();
         hud();
         if (res.type === 'win') { endRound(res); }
+      } else if (res.stolen) {
+        // bussen når bolden under sin kørsel i dette skridt
+        swapTimer = Math.max(0.04, (res.stolenAt / 2) * stepMs * 0.9 / 1000);
+        swapEaten = res.stolen;
+        swapBall = logic.ball;
+        swapByBus = true;
       }
     }
 
     function applySwap() {
       burst(swapEaten.x, swapEaten.z);
-      sfx.eat();
+      if (swapByBus) { sfx.steal(); toast('🚌 Bus #19 spiste bolden! Ny bold på banen.', 2200); }
+      else sfx.eat();
+      swapByBus = false;
       if (swapBall) {
         ballCell = { x: swapBall.x, z: swapBall.z };
         ballObj.position.set(cellX(ballCell.x), 0.3, cellZ(ballCell.z));
@@ -703,6 +1001,8 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         if (state === 'playing' || state === 'paused') pauseToggle();
       } else if (code === 'KeyM') {
         toggleMute();
+      } else if (code === 'KeyB') {
+        if (state === 'playing' && !logic.bus) logic.busCountdown = 1; // kald på bus #19 nu
       }
     });
     $('overlay').addEventListener('click', primaryAction);
@@ -723,6 +1023,29 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       if (state === 'playing') logic.turn(d);
     }, { passive: true });
     window.addEventListener('blur', () => { if (state === 'playing') pauseToggle(); });
+
+    // Pileknapper på skærmen (kun på touch-enheder)
+    const pad = $('pad');
+    const PAD_DIRS = { up: { x: 0, z: -1 }, down: { x: 0, z: 1 }, left: { x: -1, z: 0 }, right: { x: 1, z: 0 } };
+    pad.querySelectorAll('button').forEach(btn => {
+      const press = e => {
+        e.preventDefault();
+        e.stopPropagation();
+        ensureAudio();
+        btn.classList.add('down');
+        const k = btn.dataset.dir;
+        if (k === 'pause') { if (state === 'playing' || state === 'paused') pauseToggle(); return; }
+        if (state === 'playing') logic.turn(PAD_DIRS[k]);
+      };
+      btn.addEventListener('pointerdown', press);
+      ['pointerup', 'pointercancel', 'pointerleave'].forEach(ev => btn.addEventListener(ev, () => btn.classList.remove('down')));
+      btn.addEventListener('contextmenu', e => e.preventDefault());
+    });
+    let padShown = null;
+    function updatePad() {
+      const show = isTouch && (state === 'playing' || state === 'paused');
+      if (show !== padShown) { padShown = show; pad.classList.toggle('show', show); }
+    }
 
     /* ---------- hovedløkke ---------- */
     buildGirls();
@@ -789,6 +1112,9 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       ballObj.userData.mesh.rotation.x += dt * 2.2;
       ballObj.userData.mesh.rotation.z += dt * 1.4;
 
+      updatePad();
+      updateBus(alpha, time);
+
       // konfetti
       for (const c of confetti) {
         if (c.life <= 0) continue;
@@ -808,7 +1134,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         camBase.y + (Math.random() - 0.5) * shake * 0.4,
         camBase.z + (Math.random() - 0.5) * shake * 0.7
       );
-      camera.lookAt(0, 0, 0.4);
+      camera.lookAt(0, 0, 0);
 
       renderer.render(scene, camera);
     }
@@ -819,6 +1145,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       logic,
       get state() { return state; },
       get girls() { return girls.length; },
+      get busView() { return busView; },
       start: startRound,
       tick: doTick,
       forceStep: ms => { stepMs = ms; }

@@ -31,6 +31,20 @@
   @keyframes pulse { 50% { transform:scale(1.06);} }
   #flash { position:fixed; inset:0; background:#c1121f; opacity:0; pointer-events:none; transition:opacity .5s; }
   #flash.on { opacity:.45; transition:none; }
+  #toast { position:fixed; top:84px; left:50%; transform:translate(-50%,-12px); opacity:0; pointer-events:none;
+    background:#ffd60a; color:#1a1a1a; font-weight:900; padding:10px 20px; border-radius:999px; border:3px solid #1a1a1a;
+    box-shadow:0 6px 0 rgba(0,0,0,.35); transition:opacity .2s, transform .2s; text-align:center; max-width:90vw; }
+  #toast.on { opacity:1; transform:translate(-50%,0); }
+  #pad { position:fixed; left:50%; bottom:max(14px, env(safe-area-inset-bottom)); transform:translateX(-50%);
+    display:none; grid-template-columns:repeat(3,60px); grid-template-rows:repeat(3,60px); gap:8px; z-index:5;
+    user-select:none; -webkit-user-select:none; touch-action:none; }
+  #pad.show { display:grid; }
+  #pad button { border:3px solid rgba(255,255,255,.55); border-radius:18px; background:rgba(10,25,10,.55); color:#fff;
+    font-size:30px; font-weight:900; line-height:1; padding:0; backdrop-filter:blur(4px); touch-action:none;
+    -webkit-tap-highlight-color:transparent; }
+  #pad button:active, #pad button.down { background:rgba(214,40,40,.85); transform:scale(.94); }
+  #pad .pz { grid-column:2; grid-row:1; } #pad .pl { grid-column:1; grid-row:2; } #pad .pp { grid-column:2; grid-row:2; font-size:22px; }
+  #pad .pr { grid-column:3; grid-row:2; } #pad .pd { grid-column:2; grid-row:3; }
   #err { display:none; position:fixed; inset:0; background:#0b1a2e; padding:40px; text-align:center; font-size:18px; }
   #mute { position:fixed; bottom:12px; right:12px; pointer-events:auto; cursor:pointer; user-select:none; font-size:12px; opacity:.8; }
 </style>
@@ -49,12 +63,20 @@
     <h1 id="title">Fodbold&shy;piger</h1>
     <h2 id="subtitle">Snake</h2>
     <p id="text">Få pigerne til at løbe efter bolden. Hver bold får en ny spiller med på holdet &ndash; men rør ikke banens kant eller dig selv!</p>
-    <p><span class="key">&larr;</span><span class="key">&uarr;</span><span class="key">&darr;</span><span class="key">&rarr;</span> eller <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> &nbsp;·&nbsp; <span class="key">Mellemrum</span> pause &nbsp;·&nbsp; <span class="key">M</span> lyd</p>
+    <p><span class="key">&larr;</span><span class="key">&uarr;</span><span class="key">&darr;</span><span class="key">&rarr;</span> eller <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> &nbsp;·&nbsp; <span class="key">Mellemrum</span> pause &nbsp;·&nbsp; <span class="key">M</span> lyd &nbsp;·&nbsp; <span class="key">B</span> kald på bus 19</p>
     <p style="opacity:.75;font-size:13px">På touchskærm: swipe for at dreje.</p>
     <div id="go">Tryk for at spille</div>
   </div>
 </div>
+<div id="pad">
+  <button class="pz" data-dir="up" aria-label="Op">&#9650;</button>
+  <button class="pl" data-dir="left" aria-label="Venstre">&#9664;</button>
+  <button class="pp" data-dir="pause" aria-label="Pause">&#10074;&#10074;</button>
+  <button class="pr" data-dir="right" aria-label="Højre">&#9654;</button>
+  <button class="pd" data-dir="down" aria-label="Ned">&#9660;</button>
+</div>
 <div id="flash"></div>
+<div id="toast"></div>
 <div id="mute"></div>
 <div id="err">Kunne ikke indlæse Three.js. Læg filen <code>three.min.js</code> i mappen <code>lib</code>, eller tjek din internetforbindelse.</div>
 
