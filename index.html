@@ -4,6 +4,21 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>KB Snake</title>
+<meta name="description" content="KB Snake – få pigerne til at løbe efter bolden. Sektion 12 er klar!">
+<meta name="theme-color" content="#0b1a2e">
+<meta name="apple-mobile-web-app-title" content="KB Snake">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="KB Snake">
+<meta property="og:description" content="Få pigerne til at løbe efter bolden. Sektion 12 er klar!">
+<meta property="og:image" content="og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="og-image.png">
 <style>
   :root { --green:#9bd36a; --dark:#0b1a2e; --ink:#10240f; }
   * { box-sizing: border-box; }
@@ -29,6 +44,10 @@
   #go { display:inline-block; margin-top:16px; padding:12px 26px; border-radius:999px; background:#d62828; color:#fff;
     font-weight:900; letter-spacing:.08em; text-transform:uppercase; box-shadow:0 5px 0 #7a1010; animation:pulse 1.1s infinite; }
   @keyframes pulse { 50% { transform:scale(1.06);} }
+  #playerName { display:block; margin:14px auto 0; width:min(260px,80vw); padding:10px 14px; border-radius:12px; border:3px solid #fff; background:rgba(255,255,255,.95); color:#10240f; font:800 18px inherit; text-align:center; }
+  #board10 { margin:12px auto 0; width:min(300px,86vw); background:rgba(10,25,10,.55); border:2px solid rgba(255,255,255,.25); border-radius:14px; padding:6px 12px; font-size:14px; text-align:left; }
+  #board10 .bh { text-align:center; font-weight:900; color:#ffd60a; letter-spacing:.06em; margin-bottom:2px; }
+  #board10 .br { display:flex; justify-content:space-between; padding:1px 0; } #board10 .br.me { color:#ffd60a; font-weight:800; }
   #flash { position:fixed; inset:0; background:#c1121f; opacity:0; pointer-events:none; transition:opacity .5s; }
   #flash.on { opacity:.45; transition:none; }
   #toast { position:fixed; top:84px; left:50%; transform:translate(-50%,-12px); opacity:0; pointer-events:none;
@@ -92,6 +111,8 @@
     <p id="text">Få pigerne til at løbe efter bolden. Hver bold får en ny spiller med på holdet &ndash; men rør ikke banens kant eller dig selv!</p>
     <p><span class="key">&larr;</span><span class="key">&uarr;</span><span class="key">&darr;</span><span class="key">&rarr;</span> eller <span class="key">W</span><span class="key">A</span><span class="key">S</span><span class="key">D</span> &nbsp;·&nbsp; <span class="key">Mellemrum</span> pause &nbsp;·&nbsp; <span class="key">M</span> lyd &nbsp;·&nbsp; <span class="key">B</span> kald på bus 19</p>
     <p style="opacity:.75;font-size:13px">På touchskærm: swipe for at dreje.</p>
+    <input id="playerName" type="text" maxlength="14" placeholder="Dit navn" autocomplete="nickname" aria-label="Dit navn">
+    <div id="board10"></div>
     <div id="go">Tryk for at spille</div>
   </div>
 </div>

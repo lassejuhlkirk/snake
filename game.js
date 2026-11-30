@@ -684,8 +684,20 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
     // spillernes navne: de første syv i rækkefølge, resten hedder Insaf
     const NAMES = ['Agnethe', 'Ida', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba'];   // Ida løber lige efter Agnethe
-    let roster = NAMES.slice();              // ændres ved udskiftninger
-    let bench = [];                          // spillere, der er skiftet ud
+    let roster = NAMES.slice();              // hvem der løber på hver plads (ændres ved udskiftninger)
+    let bench = [];                          // spillere på bænken
+    // Ny kamp = nyt hold: Agnethe fører, Ida løber lige efter, og blandt de seks øvrige (Alba, Olivia, Ella, Frida, Ebba
+    // og Insaf) vælges tilfældigt de fem, der starter på banen. Den sjette starter på bænken – så det er ikke altid Insaf.
+    function newLineup() {
+      const rest = ['Alba', 'Olivia', 'Ella', 'Frida', 'Ebba', 'Insaf'];
+      for (let i = rest.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [rest[i], rest[j]] = [rest[j], rest[i]];
+      }
+      roster = ['Agnethe', 'Ida'].concat(rest.slice(0, 5));
+      bench = [rest[5]];
+    }
+    newLineup();
     const nameFor = i => roster[i] || 'Insaf';
     // Navneskiltets størrelse følger skærmen: altid ca. 20 pixels højt, så navnet kan læses på en telefon.
     // Hver anden spiller får skiltet i et højere lag, så naboer ikke dækker hinanden.
@@ -1187,7 +1199,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       logic.reset();
       acc = 0; shake = 0; swapTimer = -1; swapByBus = false;
       busView = null;
-      roster = NAMES.slice(); bench = [];
+      newLineup();
       subPending = false;
       nextSubAt = 4 + Math.floor(Math.random() * 5);   // første udskiftning efter 4–8 bolde
       $('sub').classList.add('hidden');
@@ -1218,8 +1230,73 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       else if (state === 'sub') { if (subLock <= 0) endSubstitution(); }
       else pauseToggle();
     }
+    /* ---------- spillernavn og topliste ---------- */
+    // Topliste i databasen (kun når siden kører som artifact med db-adgang); ellers gemmes en lokal topliste i browseren.
+    let board = [], dbCol = null, playerName = '';
+    try { playerName = localStorage.getItem('fs_name') || ''; } catch (e) { /* ignorer */ }
+    const nameInput = $('playerName');
+    if (nameInput) {
+      nameInput.value = playerName;
+      ['click', 'touchstart', 'pointerdown'].forEach(ev => nameInput.addEventListener(ev, e => e.stopPropagation()));
+      nameInput.addEventListener('input', () => {
+        playerName = nameInput.value.trim().slice(0, 14);
+        try { localStorage.setItem('fs_name', playerName); } catch (e) { /* ignorer */ }
+      });
+    }
+    function renderBoard(note) {
+      const el = $('board10'); if (!el) return;
+      el.textContent = '';
+      const h = document.createElement('div'); h.className = 'bh';
+      h.textContent = dbCol ? '🏆 Topliste' : '🏆 Din topliste';
+      el.appendChild(h);
+      if (!board.length) { const d = document.createElement('div'); d.className = 'br'; d.textContent = note || 'Ingen scores endnu – bliv den første!'; el.appendChild(d); return; }
+      board.slice(0, 10).forEach((r, i) => {
+        const d = document.createElement('div'); d.className = 'br' + (playerName && r.name.toLowerCase() === playerName.toLowerCase() ? ' me' : '');
+        const a = document.createElement('span'); a.textContent = (i + 1) + '. ' + r.name;
+        const b = document.createElement('b'); b.textContent = r.score;
+        d.appendChild(a); d.appendChild(b); el.appendChild(d);
+      });
+    }
+    function loadLocalBoard() {
+      try { board = JSON.parse(localStorage.getItem('fs_board') || '[]').filter(r => r && r.name); } catch (e) { board = []; }
+      renderBoard();
+    }
+    function submitScore(score) {
+      const name = (playerName || '').trim() || 'Anonym';
+      if (score <= 0) return;
+      if (dbCol) {
+        const id = name.toLowerCase().replace(/[^a-z0-9æøå]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'anonym';
+        const ref = dbCol.doc(id);
+        ref.get().then(snap => {
+          const old = snap.exists ? snap.data() : null;
+          if (!old || (old.score || 0) < score) return ref.set({ name, score, at: Date.now() });
+        }).catch(() => { /* ingen skriveadgang – ignorer */ });
+      } else {
+        const lo = board.find(r => r.name.toLowerCase() === name.toLowerCase());
+        if (lo) { if (lo.score < score) lo.score = score; } else board.push({ name, score });
+        board.sort((a, b) => b.score - a.score); board = board.slice(0, 20);
+        try { localStorage.setItem('fs_board', JSON.stringify(board)); } catch (e) { /* ignorer */ }
+        renderBoard();
+      }
+    }
+    loadLocalBoard();
+    try {
+      if (window.claude && window.claude.use) {
+        window.claude.use('db').then(db => {
+          if (!db) return;
+          dbCol = db.collection('scores');
+          renderBoard('Henter topliste…');
+          dbCol.orderBy('score', 'desc').limit(10).onSnapshot(snap => {
+            board = snap.docs.map(d => d.data() || {}).filter(r => r.name).map(r => ({ name: String(r.name), score: Number(r.score) || 0 }));
+            renderBoard();
+          }, () => { dbCol = null; loadLocalBoard(); });
+        }).catch(() => {});
+      }
+    } catch (e) { /* ingen db */ }
+
     function endRound(result) {
       state = 'over';
+      submitScore(logic.score);
       if (logic.score > best) {
         best = logic.score;
         try { localStorage.setItem('fs_best', String(best)); } catch (e) { /* ignorer */ }
@@ -1336,18 +1413,18 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       const n = Math.min(girls.length, NAMES.length);
       const idxs = [];
       for (let i = 0; i < n; i++) idxs.push(i);
-      const real = idxs.filter(i => roster[i] !== 'Insaf');
-      const from = real.length ? real : idxs;
+      const from = idxs;
       let outName = '', inName = 'Insaf';
       if (from.length) {
         const idx = from[Math.floor(Math.random() * from.length)];
         outName = roster[idx] || 'Insaf';
-        let pool = bench.concat(['Insaf']).filter(nm => nm !== outName);
+        // Ind kommer en tilfældig fra bænken – og den, der går ud, tager plads på bænken (også Insaf).
+        let pool = bench.filter(nm => nm !== outName);
         if (!pool.length) pool = ['Insaf'];
         inName = pool[Math.floor(Math.random() * pool.length)];
         const bi = bench.indexOf(inName);
         if (bi >= 0) bench.splice(bi, 1);
-        if (outName !== 'Insaf') bench.push(outName);
+        if (bench.indexOf(outName) < 0) bench.push(outName);
         roster[idx] = inName;
         if (girls[idx]) setGirlName(girls[idx], inName);
       }
@@ -1377,6 +1454,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       ArrowRight: { x: 1, z: 0 }, KeyD: { x: 1, z: 0 }
     };
     window.addEventListener('keydown', e => {
+      if (e.target && e.target.tagName === 'INPUT') return;   // skriver navn
       const code = e.code;
       if (DIRS[code]) {
         e.preventDefault();
