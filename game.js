@@ -688,14 +688,20 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
     let bench = [];                          // spillere på bænken
     // Ny kamp = nyt hold: Agnethe fører, Ida løber lige efter, og blandt de seks øvrige (Alba, Olivia, Ella, Frida, Ebba
     // og Insaf) vælges tilfældigt de fem, der starter på banen. Den sjette starter på bænken – så det er ikke altid Insaf.
+    // Spilleren selv: pigen forrest hedder det navn, man har skrevet (ellers Agnethe). Hun skiftes aldrig ud.
+    let playerName = '';
+    try { playerName = localStorage.getItem('fs_name') || ''; } catch (e) { /* ignorer */ }
     function newLineup() {
-      const rest = ['Alba', 'Olivia', 'Ella', 'Frida', 'Ebba', 'Insaf'];
+      const lead = (playerName || '').trim().slice(0, 14) || 'Agnethe';
+      const second = lead.toLowerCase() === 'ida' ? 'Agnethe' : 'Ida';
+      const rest = ['Agnethe', 'Alba', 'Olivia', 'Ella', 'Frida', 'Ebba', 'Insaf']
+        .filter(nm => nm.toLowerCase() !== lead.toLowerCase() && nm !== second);
       for (let i = rest.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [rest[i], rest[j]] = [rest[j], rest[i]];
       }
-      roster = ['Agnethe', 'Ida'].concat(rest.slice(0, 5));
-      bench = [rest[5]];
+      roster = [lead, second].concat(rest.slice(0, 5));
+      bench = rest.slice(5);
     }
     newLineup();
     const nameFor = i => roster[i] || 'Insaf';
@@ -1244,8 +1250,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
         .then(rows => { board = rows.filter(r => r && r.name).map(r => ({ name: String(r.name), score: Number(r.score) || 0 })); renderBoard(); })
         .catch(e => { console.warn('hent topliste', e); sbMsg = 'Kunne ikke hente topliste: ' + (e && e.message || e); renderBoard('Kunne ikke hente topliste'); });
     }
-    let board = [], dbCol = null, playerName = '', sbMsg = '';
-    try { playerName = localStorage.getItem('fs_name') || ''; } catch (e) { /* ignorer */ }
+    let board = [], dbCol = null, sbMsg = '';
     const nameInput = $('playerName');
     if (nameInput) {
       nameInput.value = playerName;
@@ -1430,7 +1435,7 @@ if (typeof window !== 'undefined' && typeof THREE !== 'undefined') {
       // Tilfældig spiller går ud (helst en med eget navn); tilfældig fra bænken (eller Insaf) kommer ind.
       const n = Math.min(girls.length, NAMES.length);
       const idxs = [];
-      for (let i = 0; i < n; i++) idxs.push(i);
+      for (let i = 1; i < n; i++) idxs.push(i);          // plads 0 er spilleren selv – hun skiftes ikke ud
       const from = idxs;
       let outName = '', inName = 'Insaf';
       if (from.length) {
